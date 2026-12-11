@@ -70,7 +70,8 @@ h1{font-size:clamp(1.12rem,4.6vw,1.32rem);text-align:center;margin:20px 0 4px;li
   cursor:pointer;transition:background .16s ease,border-color .16s ease;
 }
 .prov:hover{background:rgba(255,255,255,.07);border-color:var(--line-2)}
-.prov .ic{width:18px;height:18px;flex:0 0 18px;color:#fff;display:block}
+.prov{position:relative}
+.prov .ic{position:absolute;inset-inline-start:15px;width:18px;height:18px;color:#fff;display:block}
 
 .notice{
   margin-top:11px;padding:11px 13px;border-radius:9px;
