@@ -1,5 +1,5 @@
-// MARFA sign-in server: static files + GitHub OAuth + Google OAuth + signed session cookie.
-// No database. No npm dependencies. Node 18+.
+// MARFA sign-in server: static files + GitHub OAuth + Google OAuth + email/password + signed session cookie.
+// No npm dependencies. Node 18+.
 //
 // Required environment variables (set these in the Render dashboard, never in the repo):
 //   BASE_URL              e.g. https://marfa.onrender.com   (no trailing slash)
@@ -10,6 +10,14 @@
 //   GOOGLE_CLIENT_SECRET  shown once when the client is created
 // Optional:
 //   PORT                  Render sets this automatically
+//   SUPABASE_URL          e.g. https://abcdefgh.supabase.co - accounts live in Supabase when this and the key are set
+//   SUPABASE_SERVICE_ROLE_KEY  service_role key from the Supabase project's API settings (secret, server only)
+//   SUPABASE_TABLE        table name (default: accounts)
+//   ACCOUNTS_FILE         local fallback file (default: ./data/accounts.json), used when Supabase is not configured
+//
+// Accounts are rows in Supabase over its REST API, or a JSON file on disk for local development.
+// Passwords are scrypt hashes with a per-account salt; the plain password is never written
+// anywhere or logged.
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -20,7 +28,13 @@ const PORT = process.env.PORT || 3000;
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const SECURE_COOKIE = BASE_URL.startsWith('https://');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE || path.join(__dirname, 'data', 'accounts.json');
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 200;
+const NAME_MAX = 60;
+const BODY_LIMIT_BYTES = 16 * 1024;
 
 // ---------- small helpers ----------
 
@@ -89,9 +103,258 @@ function html(res, status, body) {
   res.end(body);
 }
 
-function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+function json(res, status, body, extraCookies = []) {
+  if (extraCookies.length) res.setHeader('Set-Cookie', extraCookies);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
+}
+
+// ---------- account storage ----------
+// Supabase over its REST API (no driver, no npm dependency) when SUPABASE_URL and
+// SUPABASE_SERVICE_ROLE_KEY are set, otherwise a JSON file so local development
+// works with nothing running.
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_TABLE = process.env.SUPABASE_TABLE || 'accounts';
+const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
+let fileStore = { version: 1, users: {} };
+
+function loadFileStore() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8'));
+    if (parsed && parsed.users && typeof parsed.users === 'object') fileStore = parsed;
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(`accounts: cannot read ${ACCOUNTS_FILE}: ${err.message}`);
+  }
+}
+
+function saveFileStore() {
+  const dir = path.dirname(ACCOUNTS_FILE);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${ACCOUNTS_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(fileStore, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, ACCOUNTS_FILE);
+}
+
+function supabaseHeaders(extra = {}) {
+  return { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', ...extra };
+}
+
+function rowToUser(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name || '',
+    providers: row.providers || {},
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function userToRow(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    providers: user.providers,
+    created_at: user.createdAt,
+    updated_at: user.updatedAt,
+  };
+}
+
+async function storeGetUser(email) {
+  if (!USE_SUPABASE) return fileStore.users[email] || null;
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?email=eq.${encodeURIComponent(email)}&select=*`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) throw new Error(`accounts: read failed (${res.status})`);
+  const rows = await res.json();
+  return Array.isArray(rows) && rows.length ? rowToUser(rows[0]) : null;
+}
+
+// Insert only: a duplicate email collides on the primary key instead of overwriting.
+async function storeCreateUser(user) {
+  if (!USE_SUPABASE) {
+    if (fileStore.users[user.email]) return { ok: false, reason: 'exists' };
+    fileStore.users[user.email] = user;
+    saveFileStore();
+    return { ok: true, user };
+  }
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`, {
+    method: 'POST',
+    headers: supabaseHeaders({ Prefer: 'return=representation' }),
+    body: JSON.stringify(userToRow(user)),
+  });
+  if (res.status === 409) return { ok: false, reason: 'exists' };
+  if (!res.ok) throw new Error(`accounts: insert failed (${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
+  return { ok: true, user };
+}
+
+async function storeSaveUser(user) {
+  if (!USE_SUPABASE) {
+    fileStore.users[user.email] = user;
+    saveFileStore();
+    return user;
+  }
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`, {
+    method: 'POST',
+    headers: supabaseHeaders({ Prefer: 'resolution=merge-duplicates,return=representation' }),
+    body: JSON.stringify(userToRow(user)),
+  });
+  if (!res.ok) throw new Error(`accounts: save failed (${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
+  return user;
+}
+
+// Touched by /health so a quiet Supabase project does not pause itself.
+async function storePing() {
+  if (!USE_SUPABASE) return true;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?select=id&limit=1`, { headers: supabaseHeaders() });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function validEmail(email) {
+  // One @, no spaces, at least one dot in the domain. Deliberately simple.
+  return email.length > 3 && email.length <= 254 && /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email);
+}
+
+function defaultName(email) {
+  return email.split('@')[0].slice(0, NAME_MAX);
+}
+
+// Remember OAuth sign-ins so the password form can tell an existing
+// Google/GitHub account apart from an unknown email.
+async function linkOAuthUser(provider, profile) {
+  const email = normalizeEmail(profile.email);
+  if (!validEmail(email)) return null;
+  const now = new Date().toISOString();
+  const existing = await storeGetUser(email);
+  const user = existing || {
+    id: `u_${crypto.randomBytes(9).toString('hex')}`,
+    email,
+    name: (profile.name || defaultName(email)).slice(0, NAME_MAX),
+    providers: {},
+    createdAt: now,
+    updatedAt: now,
+  };
+  user.providers[provider] = { sub: String(profile.sub || ''), linkedAt: now };
+  user.updatedAt = now;
+  await storeSaveUser(user);
+  return user;
+}
+
+// ---------- passwords ----------
+
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return {
+    algo: 'scrypt',
+    N: SCRYPT.N,
+    r: SCRYPT.r,
+    p: SCRYPT.p,
+    salt: salt.toString('base64'),
+    hash: hash.toString('base64'),
+  };
+}
+
+function passwordMatches(password, credential) {
+  if (!credential || credential.algo !== 'scrypt') return false;
+  try {
+    const salt = Buffer.from(credential.salt, 'base64');
+    const expected = Buffer.from(credential.hash, 'base64');
+    const actual = crypto.scryptSync(password, salt, expected.length, { N: credential.N, r: credential.r, p: credential.p });
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+// ---------- brute-force brake ----------
+
+const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+const ATTEMPT_MAX = 20;
+const attempts = new Map();
+
+function clientKey(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || req.socket.remoteAddress || 'unknown';
+}
+
+function tooManyAttempts(req) {
+  const rec = attempts.get(clientKey(req));
+  return Boolean(rec && rec.resetAt > Date.now() && rec.count >= ATTEMPT_MAX);
+}
+
+function noteFailedAttempt(req) {
+  const key = clientKey(req);
+  const now = Date.now();
+  let rec = attempts.get(key);
+  if (!rec || rec.resetAt <= now) {
+    if (attempts.size > 5000) {
+      for (const [k, v] of attempts) if (v.resetAt <= now) attempts.delete(k);
+    }
+    rec = { count: 0, resetAt: now + ATTEMPT_WINDOW_MS };
+    attempts.set(key, rec);
+  }
+  rec.count += 1;
+}
+
+function clearAttempts(req) {
+  attempts.delete(clientKey(req));
+}
+
+// ---------- request body ----------
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > BODY_LIMIT_BYTES) {
+        reject(Object.assign(new Error('body too large'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {});
+      } catch {
+        reject(Object.assign(new Error('bad json'), { status: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+// A form posted from another site cannot send application/json, and the
+// origin has to be the host the browser is actually on.
+function sameOriginPost(req) {
+  const type = String(req.headers['content-type'] || '');
+  if (!type.toLowerCase().startsWith('application/json')) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host;
+    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    if (host && originHost === host) return true;
+    return originHost === new URL(BASE_URL).host;
+  } catch {
+    return false;
+  }
 }
 
 // ---------- providers ----------
@@ -196,11 +459,107 @@ async function finishAuth(req, res, providerName, query) {
       return html(res, 502, `<h1>Token exchange failed</h1><pre>${JSON.stringify(tokenJson).replace(/[<>&]/g, '')}</pre>`);
     }
     const profile = await p.profile(tokenJson.access_token, tokenJson.id_token);
+    try {
+      linkOAuthUser(providerName, profile);
+    } catch (err) {
+      // A failed bookkeeping write must not block the sign-in itself.
+      console.error(`accounts: could not record ${providerName} sign-in: ${err.message}`);
+    }
     // Both cookies must go out in one Set-Cookie header list: a second setHeader would replace the first.
     redirect(res, '/app.html', [sessionCookie({ provider: providerName, ...profile }), cookie('marfa_state', '', 0)]);
   } catch (err) {
     return html(res, 502, `<h1>Sign-in failed</h1><pre>${String(err.message).replace(/[<>&]/g, '')}</pre>`);
   }
+}
+
+async function handleSignup(req, res) {
+  if (!sameOriginPost(req)) return json(res, 415, { error: 'unsupported_media_type' });
+  if (tooManyAttempts(req)) return json(res, 429, { error: 'too_many_attempts' });
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return json(res, err.status || 400, { error: 'invalid_body' });
+  }
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, NAME_MAX) : '';
+
+  if (!validEmail(email)) return json(res, 400, { error: 'invalid_email' });
+  if (password.length < PASSWORD_MIN) return json(res, 400, { error: 'weak_password', min: PASSWORD_MIN });
+  if (password.length > PASSWORD_MAX) return json(res, 400, { error: 'invalid_password' });
+
+  let existing;
+  try {
+    existing = await storeGetUser(email);
+  } catch (err) {
+    console.error(err.message);
+    return json(res, 503, { error: 'storage_unavailable' });
+  }
+  if (existing && existing.providers.password) return json(res, 409, { error: 'email_taken' });
+  if (existing && !existing.providers.password) {
+    return json(res, 409, { error: 'use_oauth', providers: Object.keys(existing.providers) });
+  }
+
+  const now = new Date().toISOString();
+  const user = {
+    id: `u_${crypto.randomBytes(9).toString('hex')}`,
+    email,
+    name: name || defaultName(email),
+    providers: { password: hashPassword(password) },
+    createdAt: now,
+    updatedAt: now,
+  };
+  try {
+    const created = await storeCreateUser(user);
+    if (!created.ok) return json(res, 409, { error: 'email_taken' });
+  } catch (err) {
+    console.error(err.message);
+    return json(res, 503, { error: 'storage_unavailable' });
+  }
+  clearAttempts(req);
+  console.log(`accounts: created ${user.id} (${email})`);
+  return json(res, 201, { provider: 'email', name: user.name, email: user.email },
+    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email })]);
+}
+
+async function handleSignin(req, res) {
+  if (!sameOriginPost(req)) return json(res, 415, { error: 'unsupported_media_type' });
+  if (tooManyAttempts(req)) return json(res, 429, { error: 'too_many_attempts' });
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return json(res, err.status || 400, { error: 'invalid_body' });
+  }
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  if (!validEmail(email) || !password) return json(res, 400, { error: 'invalid_input' });
+  if (password.length > PASSWORD_MAX) return json(res, 401, { error: 'invalid_credentials' });
+
+  let user;
+  try {
+    user = await storeGetUser(email);
+  } catch (err) {
+    console.error(err.message);
+    return json(res, 503, { error: 'storage_unavailable' });
+  }
+  if (!user) {
+    noteFailedAttempt(req);
+    return json(res, 401, { error: 'invalid_credentials' });
+  }
+  if (!user.providers.password) {
+    return json(res, 409, { error: 'use_oauth', providers: Object.keys(user.providers) });
+  }
+  if (!passwordMatches(password, user.providers.password)) {
+    noteFailedAttempt(req);
+    return json(res, 401, { error: 'invalid_credentials' });
+  }
+
+  clearAttempts(req);
+  return json(res, 200, { provider: 'email', name: user.name, email: user.email },
+    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email })]);
 }
 
 const MIME = {
@@ -232,15 +591,28 @@ function serveStatic(res, urlPath) {
   });
 }
 
+loadFileStore();
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE_URL);
   const p = url.pathname;
 
-  if (p === '/health') return json(res, 200, { ok: true });
+  if (p === '/health') {
+    const db = await storePing();
+    return json(res, 200, { ok: true, store: USE_SUPABASE ? 'supabase' : 'file', db });
+  }
   if (p === '/api/me') {
     const session = getSession(req);
     if (!session) return json(res, 401, { error: 'not signed in' });
     return json(res, 200, { provider: session.provider, name: session.name, email: session.email });
+  }
+  if (p === '/api/signup') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    return handleSignup(req, res);
+  }
+  if (p === '/api/signin') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    return handleSignin(req, res);
   }
   if (p === '/logout') {
     return redirect(res, '/', [cookie('marfa_session', '', 0)]);
@@ -258,4 +630,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`MARFA server listening on ${PORT} (base ${BASE_URL})`);
+  console.log(USE_SUPABASE
+    ? `accounts: supabase ${SUPABASE_URL} table ${SUPABASE_TABLE}`
+    : `accounts file: ${ACCOUNTS_FILE} (${Object.keys(fileStore.users).length} known)`);
 });
