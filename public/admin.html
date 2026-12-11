@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مرفأ — الإدارة</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0b'/%3E%3Cpath d='M18 34l14-13 14 13M18 47l14-13 14 13' stroke='%237e64fb' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0d0d;--surface:#141414;--line:#272727;--line-2:#3a3a3a;--fg:#fff;--fg-2:#e3e3e3;--fg-3:#b3b3b3;--fg-4:#8f8f8f;
+--iris:#7e64fb;--iris-2:#968dfa;--green:#45c98f;--red:#f27272;
+--ff:"IBM Plex Sans Arabic",system-ui,sans-serif;--fm:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg-2);font-family:var(--ff);font-size:15px;line-height:1.7}
+a{color:inherit;text-decoration:none}
+.bar{display:flex;align-items:center;gap:12px;padding:11px 24px;border-bottom:1px solid var(--line)}
+.bar .brand{font-weight:600;color:#fff}
+.bar .crumb{font-family:var(--fm);font-size:.7rem;color:var(--fg-4)}
+.wrap{max-width:860px;margin:0 auto;padding:26px 20px}
+h1{font-size:1.1rem;color:#fff;margin:0 0 4px}
+h2{font-size:.9rem;color:#fff;margin:0 0 10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.note{font-size:.78rem;color:var(--fg-4);margin:0}
+table{width:100%;border-collapse:collapse;font-size:.8rem}
+th{text-align:start;font-family:var(--fm);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--fg-4);font-weight:500;padding:7px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid rgba(39,39,39,.6);font-family:var(--fm);font-size:.76rem}
+tr:last-child td{border-bottom:0}
+.row{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-top:8px}
+@media(max-width:700px){.row{grid-template-columns:1fr}}
+label{font-size:.72rem;color:var(--fg-4);display:block;margin-bottom:4px}
+input{width:100%;height:38px;padding:0 10px;border-radius:7px;border:1px solid var(--line-2);background:#0a0a0a;color:#fff;font-family:var(--fm);font-size:.8rem}
+input:focus{outline:0;border-color:var(--iris)}
+button{height:38px;padding:0 16px;border-radius:7px;border:1px solid transparent;background:var(--iris);color:#fff;font-family:var(--ff);font-weight:600;font-size:.82rem;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.sm{height:28px;padding:0 10px;font-size:.72rem;background:transparent;border-color:var(--line-2);color:var(--fg-2)}
+.msg{margin-top:10px;font-size:.78rem;padding:9px 11px;border-radius:8px;display:none}
+.msg.ok{display:block;background:rgba(69,201,143,.08);border:1px solid rgba(69,201,143,.3);color:#8fe6bb}
+.msg.err{display:block;background:rgba(242,114,114,.08);border:1px solid rgba(242,114,114,.3);color:#f7a1a1}
+.pill{font-family:var(--fm);font-size:.62rem;border:1px solid var(--line-2);border-radius:999px;padding:1px 7px;color:var(--fg-4);direction:ltr}
+</style>
+</head>
+<body>
+<div class="bar"><a class="brand" href="/app.html">مرفأ</a><span class="crumb">/ admin</span></div>
+<div class="wrap">
+  <div class="card">
+    <h1>إدارة الحسابات</h1>
+    <p class="note">الصفحة دي للمالك بس. بتعرض حسابات الإيميل، وبتخليك تحطّ باسورد جديد لأي حساب. الباسورد القديم مش بيتعرض في أي مكان، والباسورد الجديد بيتخزن مشفّر.</p>
+    <p class="note" style="margin-top:6px">مفيش استعادة عن طريق الإيميل دلوقتي: الخادم المجاني في Render بيمنع إرسال SMTP، فدي البديل.</p>
+  </div>
+  <div class="card">
+    <h2>الحسابات</h2>
+    <table><thead><tr><th>الإيميل</th><th>الاسم</th><th>الدخول</th><th>باسورد</th><th></th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="note">بيحمّل…</td></tr></tbody></table>
+  </div>
+  <div class="card">
+    <h2>باسورد جديد</h2>
+    <p class="note">لما تحفظ، كل الجلسات القديمة بتاعة الحساب ده بتتقفل، وأي حد داخل بيه على جهاز تاني بيطلع برّه.</p>
+    <div class="row">
+      <div><label for="email">الإيميل</label><input id="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></div>
+      <div><label for="password">الباسورد الجديد (٨ حروف على الأقل)</label><input id="password" dir="ltr" type="password" autocomplete="new-password"></div>
+      <button id="save">احفظ الباسورد</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+</div>
+<script>
+(function () {
+  var rows = document.getElementById('rows');
+  var msg = document.getElementById('msg');
+  var emailInput = document.getElementById('email');
+  function show(kind, text) { msg.className = 'msg ' + kind; msg.textContent = text; }
+  function render(accounts) {
+    if (!accounts.length) { rows.innerHTML = '<tr><td colspan="5" class="note">مفيش حسابات.</td></tr>'; return; }
+    rows.innerHTML = accounts.map(function (a) {
+      return '<tr><td>' + a.email + '</td><td style="font-family:var(--ff)">' + (a.name || '—') + '</td>' +
+        '<td>' + a.providers.join(', ') + '</td>' +
+        '<td>' + (a.hasPassword ? '<span class="pill">scrypt</span>' : '<span class="pill">—</span>') + '</td>' +
+        '<td style="text-align:end"><button class="sm" data-email="' + a.email + '">اختار</button></td></tr>';
+    }).join('');
+  }
+  function load() {
+    fetch('/api/admin/accounts', { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || r.status); return b; }); })
+      .then(function (b) { render(b.accounts || []); })
+      .catch(function (err) { rows.innerHTML = '<tr><td colspan="5" class="note">' + err.message + '</td></tr>'; });
+  }
+  rows.addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-email]');
+    if (!t) return;
+    emailInput.value = t.getAttribute('data-email');
+    document.getElementById('password').focus();
+  });
+  document.getElementById('save').addEventListener('click', function () {
+    var btn = this;
+    var email = emailInput.value.trim();
+    var password = document.getElementById('password').value;
+    if (!email || password.length < 8) { show('err', 'اكتب الإيميل وباسورد ٨ حروف على الأقل.'); return; }
+    btn.disabled = true;
+    fetch('/api/admin/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || r.status); return b; }); })
+      .then(function () {
+        document.getElementById('password').value = '';
+        show('ok', 'اتحفظ. الجلسات القديمة بتاعة ' + email + ' اتقفلت.');
+        load();
+      })
+      .catch(function (err) { show('err', err.message); })
+      .then(function () { btn.disabled = false; });
+  });
+  load();
+})();
+</script>
+</body>
+</html>
