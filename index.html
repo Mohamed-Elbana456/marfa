@@ -341,6 +341,60 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
 @media (min-width:980px){.tiles.tiles-2{grid-template-columns:1fr 1fr}}
 .tile.wide{grid-column:1/-1}
 
+/* --- service settings view: settings sub-nav in the sidebar + grouped setting rows --- */
+@media (min-width:760px){.win-side{width:152px;flex:0 0 152px}}
+.side-item.sub{padding:5px 8px;padding-inline-start:11px;font-size:.7rem}
+.side-label.svc{padding:11px 8px 4px;letter-spacing:0;text-transform:none;font-family:var(--ff);font-size:.6rem;color:var(--fg-3)}
+.set-nav-m{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px}
+.set-nav-m .mchip{font-size:.65rem;color:var(--fg-3);border:1px solid var(--line);background:rgba(255,255,255,.03);border-radius:999px;padding:1px 9px;line-height:1.9;white-space:nowrap}
+.set-nav-m .mchip.on{color:#fff;background:var(--iris-sel);border-color:rgba(126,100,251,.5)}
+@media (min-width:760px){.set-nav-m{display:none}}
+.scards{display:grid;gap:7px}
+.scard{border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.03);overflow:hidden}
+.scard-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.022)}
+.scard-h h4{font-size:.74rem;color:var(--fg);font-weight:600}
+.scard-h .scard-c{font-family:var(--fm);font-size:.55rem;color:var(--fg-4);direction:ltr;letter-spacing:.04em}
+.scard.danger{border-color:rgba(255,90,90,.26)}
+.scard.danger .scard-h{background:rgba(255,90,90,.05);border-bottom-color:rgba(255,90,90,.2)}
+.scard.danger .scard-h h4{color:#ffc4c4}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.045);flex-wrap:wrap;min-width:0}
+.srow:last-child{border-bottom:0}
+.srow-l{display:flex;flex-direction:row;align-items:baseline;gap:7px;flex-wrap:wrap;min-width:0;flex:1 1 140px}
+.srow-n{font-size:.7rem;color:var(--fg-2);line-height:1.5}
+.srow-v{font-family:var(--fm);font-size:.63rem;color:var(--fg-4);direction:ltr;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;line-height:1.5}
+.srow-v.ok{color:#8fe6bb}
+.srow-v.ar{direction:rtl;font-family:var(--ff);font-size:.66rem}
+.srow-a{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.sbtn{font-size:.61rem;font-weight:500;color:#cdcefb;background:rgba(126,100,251,.16);border:1px solid rgba(126,100,251,.4);border-radius:5px;padding:0 7px;line-height:1.9;white-space:nowrap}
+.sbtn.mute{color:var(--fg-3);background:rgba(255,255,255,.045);border-color:var(--line)}
+.sbtn.danger{color:#ffb8b8;background:rgba(255,90,90,.12);border-color:rgba(255,90,90,.32)}
+.sbtn.save{color:#fff;background:var(--iris-3);border-color:var(--iris-3)}
+.srow.add{justify-content:flex-start}
+.srow.add .sbtn{color:var(--fg-2);background:transparent;border-style:dashed;border-color:var(--line-2)}
+details.srow{display:block;padding:0}
+details.srow>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;cursor:pointer;list-style:none;flex-wrap:wrap;min-width:0}
+details.srow>summary::-webkit-details-marker{display:none}
+details.srow>summary:hover{background:rgba(255,255,255,.02)}
+details.srow[open]>summary{background:rgba(126,100,251,.07);border-bottom:1px solid rgba(255,255,255,.045)}
+details.srow>summary:focus-visible{outline:2px solid var(--iris-2);outline-offset:-2px}
+.sedit{display:grid;gap:6px;padding:8px 10px}
+.sedit input{width:100%;height:26px;border:1px solid var(--line-2);border-radius:5px;background:rgba(0,0,0,.42);color:var(--fg);font-family:var(--fm);font-size:.65rem;padding:0 7px;direction:ltr}
+.sedit input:focus{outline:none;border-color:var(--iris)}
+.sedit-f{font-size:.62rem;color:var(--fg-4);line-height:1.6}
+.sedit-b{display:flex;gap:5px;justify-content:flex-end}
+.sw{position:relative;display:inline-flex;flex:0 0 auto;width:28px;height:16px}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}
+.sw .track{position:absolute;inset:0;border-radius:999px;background:#2a2a2a;border:1px solid var(--line-2);transition:background .15s,border-color .15s}
+.sw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:10px;height:10px;border-radius:50%;background:var(--fg-3);transition:transform .15s,background .15s}
+.sw input:checked+.track{background:var(--iris-3);border-color:var(--iris-3)}
+.sw input:checked+.track::after{background:#fff;transform:translateX(-11px)}
+.sw input:focus-visible+.track{outline:2px solid var(--iris-2);outline-offset:2px}
+@media (max-width:559px){
+  .srow{padding:8px 10px}
+  .srow-a{gap:5px}
+  .set-nav-m{gap:5px}
+}
+
 /* small product windows beside the dashboard */
 .shot-pair{display:grid;gap:12px;margin-top:12px}
 @media (min-width:780px){.shot-pair{grid-template-columns:1fr 1fr}}
@@ -437,7 +491,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
         <div class="cmdline" aria-label="مثال: أمر النشر"><b>$</b> git push origin main <span class="arrow">→</span> deploy</div>
       </div>
 
-      <div class="shot" role="img" aria-label="لوحة تحكم مرفأ: قائمة جانبية فيها المشاريع وقواعد البيانات ومجموعات البيئة، وقسم مساحة العمل فيه الفوترة والإعدادات، وصفحة خدمة فيها حالتها ودومينها وتبويبات النشر والأحداث واللوجز والمتغيّرات والإعدادات والحوسبة، وقائمة آخر عمليات النشر بمدة كل واحدة وسببها وسجل النشر، وكروت إعدادات الخدمة: أوامر البناء، النشر، الدومين والفحص، الحوسبة، والمتغيّرات.">
+      <div class="shot" role="group" aria-label="لوحة تحكم مرفأ: صفحة إعدادات الخدمة. قائمة جانبية على اليمين فيها المشاريع وقواعد البيانات ومجموعات البيئة والفوترة والإعدادات، وتحتها إعدادات الخدمة بتسعة أقسام: عام، البناء والنشر، النشر، الدومينات المخصّصة، فحوصات الحالة، المتغيّرات، الإشعارات، منطقة الخطر. الجزء الرئيسي فيه كارت لكل قسم، وكل كارت فيه صفوف: اسم الإعداد وقيمته الحالية وزرار تعديل أو حذف أو سويتش، وبعض الصفوف بتفتح على حقل إدخال وزرار حفظ التغييرات.">
         <div class="win">
           <div class="win-top">
             <div class="win-crumb"><span class="repo">acme</span><span class="sep">/</span><span>production</span><span class="sep">/</span><span>api</span></div>
@@ -448,14 +502,23 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
             </div>
           </div>
           <div class="win-body">
-            <nav class="win-side" aria-hidden="true">
+                        <nav class="win-side" aria-label="قائمة لوحة التحكم">
               <div class="side-ws"><span class="ws-mark">a</span><span class="ws-name">acme</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></div>
-              <span class="side-item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> المشاريع</span>
+              <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> المشاريع</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg> قواعد البيانات</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg> مجموعات البيئة</span>
               <span class="side-label">workspace</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/></svg> الفوترة</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg> الإعدادات</span>
+              <span class="side-label svc">إعدادات api</span>
+              <span class="side-item sub on">عام</span>
+              <span class="side-item sub">البناء والنشر</span>
+              <span class="side-item sub">النشر</span>
+              <span class="side-item sub">الدومينات المخصّصة</span>
+              <span class="side-item sub">فحوصات الحالة</span>
+              <span class="side-item sub">المتغيّرات</span>
+              <span class="side-item sub">الإشعارات</span>
+              <span class="side-item sub">منطقة الخطر</span>
             </nav>
             <div class="win-main">
               <div class="svc-hd">
@@ -471,78 +534,110 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
                 <span class="tab">الحوسبة</span>
               </div>
               <div class="win-h">
-                <h3>النشر <span class="count">19</span></h3>
-                <span class="win-btn"><span class="ltr">Manual Deploy &#9662;</span></span>
+                <h3>الإعدادات <span class="count">8 أقسام</span></h3>
+                <span class="svc-url">api &#183; fra1 &#183; main</span>
               </div>
-              <div class="deps">
-                <div class="dep">
-                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">fix broken button</span><span class="dep-meta"><code>7eb0b8e</code> &#183; deployed 12m ago</span></span>
-                  <span class="dep-tr">Auto-Deploy</span>
-                  <span class="dep-du">31.0s</span>
-                  <span class="dep-act">current</span>
+              <div class="set-nav-m" aria-hidden="true">
+                <span class="mchip on">عام</span>
+                <span class="mchip">البناء والنشر</span>
+                <span class="mchip">النشر</span>
+                <span class="mchip">الدومينات المخصّصة</span>
+                <span class="mchip">فحوصات الحالة</span>
+                <span class="mchip">المتغيّرات</span>
+                <span class="mchip">الإشعارات</span>
+                <span class="mchip">منطقة الخطر</span>
+              </div>
+              <div class="scards">
+                <div class="scard">
+                  <div class="scard-h"><h4>عام</h4><span class="scard-c">general</span></div>
+                  <details class="srow">
+                    <summary>
+                      <span class="srow-l"><span class="srow-n">الاسم</span><span class="srow-v">api</span></span>
+                      <span class="srow-a"><span class="sbtn">تعديل</span></span>
+                    </summary>
+                    <div class="sedit">
+                      <label class="sedit-f" for="set-name">اسم الخدمة، وهو نفسه اللي بيتكوّن منه دومين <span class="ltr mono">onrender.com</span>.</label>
+                      <input id="set-name" type="text" value="api">
+                      <div class="sedit-b"><span class="sbtn mute">إلغاء</span><span class="sbtn save">حفظ التغييرات</span></div>
+                    </div>
+                  </details>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">المنطقة</span><span class="srow-v">frankfurt &#183; fra1</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">الفرع</span><span class="srow-v">main</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">نوع الخدمة</span><span class="srow-v">web service</span></span></div>
                 </div>
-                <div class="dep">
-                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">add favicon</span><span class="dep-meta"><code>d5980dc</code> &#183; deployed 2h ago</span></span>
-                  <span class="dep-tr">Auto-Deploy</span>
-                  <span class="dep-du">34.4s</span>
-                  <span class="dep-act">Rollback</span>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>البناء والنشر</h4><span class="scard-c">build &amp; deploy</span></div>
+                  <details class="srow">
+                    <summary>
+                      <span class="srow-l"><span class="srow-n">أمر البناء</span><span class="srow-v">npm ci &amp;&amp; npm run build</span></span>
+                      <span class="srow-a"><span class="sbtn">تعديل</span></span>
+                    </summary>
+                    <div class="sedit">
+                      <label class="sedit-f" for="set-build">بيتنفّذ جوه الحاوية في كل نشر، قبل أمر التشغيل.</label>
+                      <input id="set-build" type="text" value="npm ci &amp;&amp; npm run build">
+                      <div class="sedit-b"><span class="sbtn mute">إلغاء</span><span class="sbtn save">حفظ التغييرات</span></div>
+                    </div>
+                  </details>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">أمر ما قبل النشر</span><span class="srow-v">npx prisma migrate deploy</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">أمر التشغيل</span><span class="srow-v">node server.js</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">مجلد الجذر</span><span class="srow-v">/</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
                 </div>
-                <div class="dep">
-                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">welcome page</span><span class="dep-meta"><code>b0d8526</code> &#183; deployed 1d ago</span></span>
-                  <span class="dep-tr">Auto-Deploy</span>
-                  <span class="dep-du">26.5s</span>
-                  <span class="dep-act">Rollback</span>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>النشر</h4><span class="scard-c">deploy</span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">النشر التلقائي</span><span class="srow-v ar">كل <span class="ltr mono">push</span> على <span class="ltr mono">main</span></span></span><label class="sw"><input type="checkbox" checked aria-label="النشر التلقائي"><span class="track"></span></label></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">Deploy hook</span><span class="srow-v">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></span><span class="srow-a"><span class="sbtn">إنشاء</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">معاينات pull request</span><span class="srow-v">off</span></span><label class="sw"><input type="checkbox" aria-label="معاينات pull request"><span class="track"></span></label></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">آخر نشر</span><span class="srow-v ok">7eb0b8e &#183; 12m ago</span></span><span class="srow-a"><span class="sbtn mute">عرض</span></span></div>
+                </div>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>الدومينات المخصّصة</h4><span class="scard-c">custom domains</span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">دومين Render</span><span class="srow-v">api.onmarfa.app</span></span><span class="srow-a"><span class="sbtn mute">تعطيل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">app.example.com</span><span class="srow-v ok">verified &#183; HTTPS</span></span><span class="srow-a"><span class="sbtn">تحقق</span><span class="sbtn mute">حذف</span></span></div>
+                  <div class="srow add"><span class="sbtn">+ إضافة دومين</span></div>
+                </div>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>فحوصات الحالة</h4><span class="scard-c">health checks</span></div>
+                  <details class="srow">
+                    <summary>
+                      <span class="srow-l"><span class="srow-n">مسار الفحص</span><span class="srow-v">/health-check</span></span>
+                      <span class="srow-a"><span class="sbtn">تعديل</span></span>
+                    </summary>
+                    <div class="sedit">
+                      <label class="sedit-f" for="set-health">مسار HTTP على الخدمة بيتفحص كل شوية، ولو وقعت الخدمة بتتعاد لوحدها.</label>
+                      <input id="set-health" type="text" value="/health-check">
+                      <div class="sedit-b"><span class="sbtn mute">إلغاء</span><span class="sbtn save">حفظ التغييرات</span></div>
+                    </div>
+                  </details>
+                </div>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>المتغيّرات</h4><span class="scard-c">environment</span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">DATABASE_URL</span><span class="srow-v">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></span><span class="srow-a"><span class="sbtn">تعديل</span><span class="sbtn mute">حذف</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">JWT_SECRET</span><span class="srow-v">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></span><span class="srow-a"><span class="sbtn">تعديل</span><span class="sbtn mute">حذف</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">SMTP_PASS</span><span class="srow-v">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></span><span class="srow-a"><span class="sbtn">تعديل</span><span class="sbtn mute">حذف</span></span></div>
+                  <div class="srow add"><span class="sbtn">+ إضافة متغيّر</span></div>
+                </div>
+
+                <div class="scard">
+                  <div class="scard-h"><h4>الإشعارات</h4><span class="scard-c">notifications</span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">هدف الإشعارات</span><span class="srow-v">owner@acme.dev</span></span><span class="srow-a"><span class="sbtn">تعديل</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">فشل النشر</span><span class="srow-v">on</span></span><label class="sw"><input type="checkbox" checked aria-label="إشعار فشل النشر"><span class="track"></span></label></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">الخدمة مش سليمة</span><span class="srow-v">on</span></span><label class="sw"><input type="checkbox" checked aria-label="إشعار إن الخدمة مش سليمة"><span class="track"></span></label></div>
+                </div>
+
+                <div class="scard danger">
+                  <div class="scard-h"><h4>منطقة الخطر</h4><span class="scard-c">danger zone</span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">تعليق الخدمة</span><span class="srow-v ar">الخدمة بتقف مؤقتًا</span></span><span class="srow-a"><span class="sbtn danger">تعليق</span></span></div>
+                  <div class="srow"><span class="srow-l"><span class="srow-n">حذف الخدمة</span><span class="srow-v ar">مش ممكن الرجوع فيه</span></span><span class="srow-a"><span class="sbtn danger">حذف</span></span></div>
                 </div>
               </div>
-              <div class="log">
-                <div class="log-h"><span>deploy log</span><span class="t">main &#183; 7eb0b8e</span></div>
-                <div class="log-lines">
-                  <span><b>&#10003;</b> cloning acme/api @ 7eb0b8e</span>
-                  <span><b>&#10003;</b> build finished in 38s</span>
-                  <span><b>&#10003;</b> health check passed &#183; /health-check</span>
-                  <span class="cur"><b>&#8594;</b> live at api.onmarfa.app</span>
-                </div>
-              </div>
-              <div class="set-hd"><span class="set-t">الإعدادات</span><span class="set-s">settings</span></div>
-              <div class="tiles tiles-2">
-                <div class="tile">
-                  <div class="tile-h"><span>أوامر البناء</span><span class="tile-c">build</span></div>
-                  <div class="kv"><span class="k">build</span><code class="cmd">npm ci &amp;&amp; npm run build</code></div>
-                  <div class="kv"><span class="k">pre-deploy</span><code class="cmd">npx prisma migrate deploy</code></div>
-                  <div class="kv"><span class="k">start</span><code class="cmd">node server.js</code></div>
-                  <div class="tile-f">التلاتة بيتنفذوا بالترتيب مع كل نشر، وقبل ما الخدمة تشتغل.</div>
-                </div>
-                <div class="tile">
-                  <div class="tile-h"><span>النشر</span><span class="tile-c">deploy</span></div>
-                  <div class="kv"><span class="k">auto-deploy</span><span class="ok-pill">on</span></div>
-                  <div class="kv"><span class="k">deploy hook</span><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
-                  <div class="kv"><span class="k">region</span><code>fra1</code></div>
-                  <div class="tile-f">كل <span class="ltr mono">push</span> بينشر لوحده، والهوك بينشر من غير ريبو.</div>
-                </div>
-                <div class="tile">
-                  <div class="tile-h"><span>الدومين والفحص</span><span class="tile-c">domains</span></div>
-                  <div class="kv"><code>app.example.com</code><span class="ok-pill">HTTPS</span></div>
-                  <div class="kv"><span class="k">health check path</span><code>/health-check</code></div>
-                  <div class="tile-f">الشهادة بتتجدد لوحدها، والفحص بيمشي على المسار ده.</div>
-                </div>
-                <div class="tile">
-                  <div class="tile-h"><span>الحوسبة</span><span class="tile-c">compute</span></div>
-                  <div class="kv"><span class="k">instances</span><code>1</code></div>
-                  <div class="kv"><span class="k">autoscaling</span><span class="mask">off</span></div>
-                  <div class="kv"><span class="k">plan</span><code>free</code></div>
-                  <div class="tile-f">تزوّد النسخ بإيدك، أو تسيب التوسّع الأوتوماتيك يشتغل.</div>
-                </div>
-                <div class="tile wide">
-                  <div class="tile-h"><span>المتغيّرات</span><span class="tile-c">3</span></div>
-                  <div class="kv"><code>DATABASE_URL</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
-                  <div class="kv"><code>JWT_SECRET</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
-                  <div class="kv"><code>SMTP_PASS</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
-                  <div class="tile-f">مشفّرة، ومش في الكود.</div>
-                </div>
               </div>
             </div>
           </div>
-        </div>
 
         <div class="shot-pair">
           <div class="mini">
