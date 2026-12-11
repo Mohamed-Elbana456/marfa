@@ -336,7 +336,7 @@ function currentCard(){
   var best=cards.length?cards[0].getAttribute("data-card"):null, top=1e9;
   cards.forEach(function(c){
     var r=c.getBoundingClientRect();
-    if(r.top<130 && r.top>-1e6){ if(130-r.top<top){ top=130-r.top; best=c.getAttribute("data-card"); } }
+    if(r.top<190 && r.top>-1e6){ if(190-r.top<top){ top=190-r.top; best=c.getAttribute("data-card"); } }
   });
   return best;
 }
@@ -480,6 +480,10 @@ function addRow(addable){
   card.insertBefore(row,addable);
   flash(row,tt("اتضاف"));
 }
+/* The "+ Add domain / variable / hook" buttons had no listener at all. */
+qa("[data-addable]").forEach(function(b){
+  b.addEventListener("click",function(){ addRow(this); });
+});
 
 /* ---------- reveal ---------- */
 function reveal(row,btn){
