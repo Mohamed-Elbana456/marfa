@@ -12,6 +12,7 @@ const net = require('node:net');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const dns = require('node:dns').promises;
 
 const MAX_TARBALL = 80 * 1024 * 1024;
 const MAX_LOG_LINES = 4000;
@@ -1019,6 +1020,7 @@ module.exports = function createPlatform(opts) {
       })),
       url: project.slug ? `/p/${project.slug}/` : null,
       running: project.deploys.some((d) => runner.running.has(d.id)),
+      domains: project.domains || [],
       tables: (project.tables || []).map((t) => ({ id: t.id, name: t.name, columns: t.columns || [], rowCount: (t.rows || []).length })),
       crons: (project.crons || []).map((c) => ({
         id: c.id, name: c.name, schedule: c.schedule, command: c.command,
@@ -1101,6 +1103,42 @@ module.exports = function createPlatform(opts) {
   const cronTimer = setInterval(cronTick, 20000);
   if (cronTimer.unref) cronTimer.unref();
 
+  function appHost() {
+    try { return new URL(process.env.BASE_URL || 'https://marfa.onrender.com').host.toLowerCase(); }
+    catch { return 'marfa.onrender.com'; }
+  }
+
+  // A domain is active when its DNS points at this app: either a CNAME to the
+  // app host, or an A record that matches one of the app host's addresses.
+  async function checkDomain(host) {
+    const target = appHost();
+    try {
+      const cnames = await dns.resolveCname(host).catch(() => []);
+      if (cnames.some((c) => String(c).toLowerCase().replace(/\.$/, '') === target)) {
+        return { ok: true, note: 'CNAME points at ' + target };
+      }
+      const [mine, theirs] = await Promise.all([
+        dns.resolve4(target).catch(() => []),
+        dns.resolve4(host).catch(() => []),
+      ]);
+      const shared = theirs.filter((ip) => mine.includes(ip));
+      if (shared.length) return { ok: true, note: 'A record matches ' + target };
+      if (!theirs.length && !cnames.length) return { ok: false, note: 'no DNS record yet for ' + host };
+      return { ok: false, note: 'DNS does not point at ' + target + ' yet' };
+    } catch (err) {
+      return { ok: false, note: String(err.message).slice(0, 160) };
+    }
+  }
+
+  function projectForHost(host) {
+    const wanted = String(host || '').toLowerCase().split(':')[0];
+    if (!wanted || wanted === appHost()) return null;
+    for (const project of store.data.projects) {
+      if ((project.domains || []).some((d) => d.host === wanted && d.status === 'active')) return project;
+    }
+    return null;
+  }
+
   function systemView() {
     let disk = null;
     try {
@@ -1123,6 +1161,15 @@ module.exports = function createPlatform(opts) {
 
   async function handle(req, res, url) {
     const p = url.pathname;
+
+    // A request that arrives on a verified custom domain serves that project.
+    const byHost = projectForHost(req.headers.host);
+    if (byHost && !p.startsWith('/api/')) {
+      const deploy = byHost.deploys.find((d) => d.id === byHost.activeDeployId);
+      if (!deploy) { json(res, 503, { error: 'no active deploy', hint: 'press Deploy' }); return true; }
+      await serveDeploy(deploy, byHost, req, res, '');
+      return true;
+    }
 
     const projMatch = p.match(/^\/p\/([a-z0-9-]+)(\/.*)?$/);
     if (projMatch) {
@@ -1227,7 +1274,7 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
-    const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons)(?:\/([a-z]+))?$/);
+    const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons|domains)(?:\/([a-z]+))?$/);
     if (dataRoute) {
       const project = engine.project(dataRoute[1]);
       if (!project) { json(res, 404, { error: 'no such project' }); return true; }
@@ -1297,6 +1344,48 @@ module.exports = function createPlatform(opts) {
           return true;
         }
         json(res, 404, { error: 'unknown database route' });
+        return true;
+      }
+
+      if (area === 'domains') {
+        project.domains = project.domains || [];
+        if (!action && method === 'GET') {
+          json(res, 200, { target: appHost(), domains: project.domains });
+          return true;
+        }
+        if (!action && method === 'POST') {
+          const host = String(body.host || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+          if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host.length > 200) { json(res, 400, { error: 'That does not look like a domain' }); return true; }
+          if (host === appHost()) { json(res, 400, { error: 'That is the app own host' }); return true; }
+          for (const other of store.data.projects) {
+            if ((other.domains || []).some((d) => d.host === host)) { json(res, 400, { error: 'That domain is already on another project' }); return true; }
+          }
+          if (project.domains.some((d) => d.host === host)) { json(res, 400, { error: 'That domain is already on this project' }); return true; }
+          project.domains.push({ host, addedAt: nowIso(), status: 'pending', checkedAt: null, note: '' });
+          store.save();
+          json(res, 201, { domains: project.domains, target: appHost() });
+          return true;
+        }
+        if (action === 'check' && method === 'POST') {
+          const host = String(body.host || '').trim().toLowerCase();
+          const entry = project.domains.find((d) => d.host === host);
+          if (!entry) { json(res, 404, { error: 'no such domain' }); return true; }
+          const result = await checkDomain(host);
+          entry.status = result.ok ? 'active' : 'pending';
+          entry.note = result.note;
+          entry.checkedAt = nowIso();
+          store.save();
+          json(res, 200, { domain: entry, domains: project.domains, target: appHost() });
+          return true;
+        }
+        if (action === 'delete' && method === 'POST') {
+          const host = String(body.host || '').trim().toLowerCase();
+          project.domains = project.domains.filter((d) => d.host !== host);
+          store.save();
+          json(res, 200, { domains: project.domains });
+          return true;
+        }
+        json(res, 404, { error: 'unknown domain route' });
         return true;
       }
 
