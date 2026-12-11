@@ -18,6 +18,9 @@ const MAX_LOG_LINES = 4000;
 const BUILD_TIMEOUT_MS = Number(process.env.MARFA_BUILD_TIMEOUT_MS || 6 * 60 * 1000);
 const MAX_APPS = Number(process.env.MARFA_MAX_APPS || 2);
 const PORT_BASE = Number(process.env.MARFA_PORT_BASE || 4100);
+// A project that gets no request for this long gives its slot back, so many
+// projects can be registered even though only a couple run at once.
+const IDLE_MS = Number(process.env.MARFA_IDLE_MS || 10 * 60 * 1000);
 const PORT_SPAN = 40;
 
 function nowIso() { return new Date().toISOString(); }
@@ -860,6 +863,8 @@ module.exports = function createPlatform(opts) {
   const runner = new Runner(store, bus, rootDir);
   const engine = new Engine({ store, bus, runner, dataDir, token: process.env.GITHUB_TOKEN || '' });
   const startedAt = Date.now();
+  const lastHit = new Map(); // deployId -> ms of the last request it served
+  const touch = (deployId) => lastHit.set(deployId, Date.now());
 
   // Nothing that was running before this process started is running now: the
   // child processes died with the old container. Mark them once the stored
@@ -878,6 +883,23 @@ module.exports = function createPlatform(opts) {
     markStaleDeploys();
     store.save();
   });
+
+  // Put idle apps to sleep. Their build stays on disk, so the next request
+  // starts them again instead of rebuilding.
+  const sweeper = setInterval(async () => {
+    for (const [deployId, rec] of [...runner.running.entries()]) {
+      const last = lastHit.get(deployId) || rec.startedAt;
+      if (Date.now() - last < IDLE_MS) continue;
+      await runner.stop(deployId, 'asleep');
+      const found = engine.deployOf(deployId);
+      if (found && found.project.activeDeployId === deployId) {
+        found.deploy.status = 'asleep';
+        store.save();
+        bus.append(deployId, `asleep: no request for ${Math.round(IDLE_MS / 60000)} min`, 'sys');
+      }
+    }
+  }, Math.min(30000, Math.max(2000, IDLE_MS / 2)));
+  if (sweeper.unref) sweeper.unref();
 
   function json(res, status, body) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -955,7 +977,7 @@ module.exports = function createPlatform(opts) {
       if (!projMatch[2]) { res.writeHead(302, { Location: `/p/${project.slug}/` }); res.end(); return true; }
       const deploy = project.deploys.find((d) => d.id === project.activeDeployId);
       if (!deploy) { json(res, 503, { error: 'no active deploy', hint: 'press Deploy' }); return true; }
-      serveDeploy(deploy, req, res, `/p/${project.slug}`);
+      await serveDeploy(deploy, project, req, res, `/p/${project.slug}`);
       return true;
     }
 
@@ -964,7 +986,7 @@ module.exports = function createPlatform(opts) {
       const found = engine.deployOf(depMatch[1]);
       if (!found) { json(res, 404, { error: 'no such deploy' }); return true; }
       if (!depMatch[2]) { res.writeHead(302, { Location: `/d/${depMatch[1]}/` }); res.end(); return true; }
-      serveDeploy(found.deploy, req, res, `/d/${depMatch[1]}`);
+      await serveDeploy(found.deploy, found.project, req, res, `/d/${depMatch[1]}`);
       return true;
     }
 
@@ -1111,11 +1133,33 @@ module.exports = function createPlatform(opts) {
     return true;
   }
 
-  function serveDeploy(deploy, req, res, prefix) {
+  async function serveDeploy(deploy, project, req, res, prefix) {
     const rest = req.url.slice(prefix.length) || '/';
     const target = rest.startsWith('/') ? rest : `/${rest}`;
     if (deploy.kind === 'node') {
-      const rec = runner.running.get(deploy.id);
+      touch(deploy.id);
+      let rec = runner.running.get(deploy.id);
+      if (!rec && (deploy.status === 'asleep' || deploy.status === 'stopped' || deploy.status === 'crashed')) {
+        const appDir = path.join(dataDir, 'builds', deploy.id);
+        if (fs.existsSync(appDir) && deploy.startCmd) {
+          try {
+            deploy.status = 'starting';
+            store.save();
+            bus.append(deploy.id, 'waking up on a request', 'sys');
+            deploy.appDir = appDir;
+            rec = await runner.start(project, deploy, project.env || {});
+            deploy.status = 'live';
+            deploy.port = rec.port;
+            deploy.error = null;
+            store.save();
+            touch(deploy.id);
+          } catch (err) {
+            deploy.status = 'crashed';
+            deploy.error = `wake failed: ${String(err.message).slice(0, 200)}`;
+            store.save();
+          }
+        }
+      }
       if (!rec) {
         res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<h1>This deploy is not running</h1><p>Its process is not alive. Open the deploy log, or press Deploy again.</p>');
