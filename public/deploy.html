@@ -57,6 +57,7 @@ input.ltr{text-align:left}
 .btn.ghost{background:transparent;border-color:var(--line-2);color:var(--fg-2)}
 .btn.sm{height:30px;padding:0 11px;font-size:.74rem;border-radius:6px}
 .btn.danger{background:transparent;border-color:rgba(242,114,114,.4);color:var(--red)}
+.btn[data-armed]{border-color:rgba(242,114,114,.6);color:#f7a1a1;background:rgba(242,114,114,.1)}
 /* project list */
 .plist{display:grid;gap:4px;padding:6px}
 .pitem{display:flex;align-items:center;gap:8px;padding:8px 9px;border-radius:7px;background:none;border:0;text-align:start;color:var(--fg-3);font-size:.82rem;width:100%}
@@ -126,7 +127,7 @@ tr:last-child td{border-bottom:0}
   <span class="crumb">/ deploy</span>
   <span class="spacer"></span>
   <a class="btn ghost sm" href="/app.html" data-i18n="back">رجوع للوحة</a>
-  <div class="lang-sw"><button data-lang="ar" class="on">ع</button><button data-lang="en">EN</button></div>
+  <div class="lang-sw"><button data-lang="ar" class="on">عربي</button><button data-lang="en">EN</button></div>
 </div>
 
 <div class="shell">
@@ -175,7 +176,7 @@ tr:last-child td{border-bottom:0}
       <div class="pane on" id="pane-overview">
         <div class="kv" id="ovKv"></div>
         <div id="ovMsg"></div>
-        <p class="note" style="margin-top:14px" data-i18n="limitNote">الخادم المجاني 512 ميجا وقرص مؤقت: بيشغّل تطبيقين صغيرين في نفس الوقت، وأي حاجة بتتكتب على القرص بتضيع مع أول نشر جديد. المواقع الستاتيك مش متأثرة بالحد ده.</p>
+        <p class="note" style="margin-top:14px" data-i18n="limitNote">الخادم المجاني 512 ميجا وقرص مؤقت: بيشغّل تطبيقين في نفس الوقت، وأي تطبيق مفيش عليه طلبات ١٠ دقايق بينام وبيرجع أول ما حد يفتحه. أي حاجة بتتكتب على القرص بتضيع مع أول نشر جديد. المواقع الستاتيك مش متأثرة بالحد ده.</p>
       </div>
 
       <div class="pane" id="pane-logs">
