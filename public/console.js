@@ -152,7 +152,44 @@ var STR = {
   logsEmpty: ['بنستنى أول سطر…', 'Waiting for the first line…'],
   err: ['حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'],
   noAccess: ['الجلسة انتهت. سجّل الدخول تاني.', 'Your session ended. Sign in again.'],
-  searchNone: ['مفيش مشروع بالاسم ده.', 'No project matches that name.']
+  searchNone: ['مفيش مشروع بالاسم ده.', 'No project matches that name.'],
+
+  dbNew: ['قاعدة بيانات جديدة', 'New database'],
+  dbName: ['اسم قاعدة البيانات', 'Database name'],
+  dbCreate: ['اعمل القاعدة', 'Create database'],
+  dbTitle: ['الجداول', 'Tables'],
+  dbNone: ['مفيش جداول لسه. اعمل أول جدول.', 'No tables yet. Create the first one.'],
+  dbTable: ['اسم الجدول', 'Table name'],
+  dbColumns: ['الأعمدة (بفاصلة)', 'Columns (comma separated)'],
+  dbColumnsHint: ['مثال: title, body, score. لو عايز عمود رقمي اكتب number:score.', 'e.g. title, body, score. Write number:score for a numeric column.'],
+  dbAddTable: ['أضف جدول', 'Add table'],
+  dbAddRow: ['أضف صف', 'Add row'],
+  dbRows: ['الصفوف', 'Rows'],
+  dbDeleteTable: ['امسح الجدول', 'Delete table'],
+  dbLimits: ['الحدود: {t} جداول للمشروع، {r} صف للجدول، {c} عمود للجدول، {v} حرف للقيمة.', 'Limits: {t} tables per project, {r} rows per table, {c} columns per table, {v} characters per value.'],
+  dbRowsCount: ['{n} صف', '{n} rows'],
+  dbSaved: ['الجدول اتحدّث.', 'Table updated.'],
+  dbKind: ['قاعدة بيانات', 'Database'],
+
+  cronNew: ['مهمة مجدولة جديدة', 'New cron job'],
+  cronName: ['اسم المهمة', 'Job name'],
+  cronSchedule: ['الجدولة', 'Schedule'],
+  cronScheduleHint: ['خمس خانات: دقيقة ساعة يوم الشهر شهر يوم الأسبوع. مثال: */15 * * * *', 'Five fields: minute hour day-of-month month day-of-week. e.g. */15 * * * *'],
+  cronCommand: ['الأمر', 'Command'],
+  cronCommandHint: ['أمر شل بيتنفّذ على السيرفر. مثال: node scripts/cleanup.js', 'A shell command that runs on the server, e.g. node scripts/cleanup.js'],
+  cronCreate: ['اعمل المهمة', 'Create job'],
+  cronNone: ['مفيش مهام لسه.', 'No jobs yet.'],
+  cronAdd: ['أضف مهمة', 'Add job'],
+  cronRun: ['شغّلها دلوقتي', 'Run now'],
+  cronLastRun: ['آخر تشغيل', 'Last run'],
+  cronNever: ['لسه ما اشتغلتش.', 'Never ran.'],
+  cronOutput: ['المخرجات', 'Output'],
+  cronRunning: ['بتشتغل…', 'Running…'],
+  cronDelete: ['امسح المهمة', 'Delete job'],
+  cronOk: ['نجحت', 'OK'],
+  cronFailed: ['فشلت', 'Failed'],
+  cronKind: ['مهمة مجدولة', 'Cron job'],
+  cronLimits: ['الحدود: {n} مهام للمشروع، آخر {r} تشغيل محفوظين، وأقصى مدة {s} ثانية للتشغيل.', 'Limits: {n} jobs per project, the last {r} runs kept, {s}s max per run.']
 };
 
 var lang = 'ar';
@@ -238,6 +275,7 @@ function activeDeploy(p) {
   return found || p.deploys[0];
 }
 function projectStatus(p) {
+  if (p.kind === 'database' || p.kind === 'cron') return 'idle';
   var d = activeDeploy(p);
   if (!d) return 'queued';
   if (d.status === 'live' && !p.running) return 'asleep';
@@ -331,6 +369,16 @@ function stat(k, v, s, small) {
   return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v' + (small ? ' sm' : '') + '">' + esc(v) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>';
 }
 
+function projectCell(p) {
+  if (p.kind === 'database') return '<span class="status"><i class="dot live" aria-hidden="true"></i>' + t('dbKind') + '</span>';
+  if (p.kind === 'cron') {
+    var last = (p.crons || [])[0] || {};
+    var cls = last.lastStatus === 'ok' ? 'live' : last.lastStatus === 'failed' ? 'failed' : 'idle';
+    return '<span class="status"><i class="dot ' + cls + '" aria-hidden="true"></i>' + t('cronKind') + '</span>';
+  }
+  return statusCell(projectStatus(p));
+}
+
 function renderProjects() {
   var v = el('view-projects');
   if (!state.projects.length) {
@@ -346,8 +394,8 @@ function renderProjects() {
     var url = absolute(p.url);
     return '<tr data-project="' + esc(p.id) + '">' +
       '<td><div class="t-name">' + esc(p.name) + '</div><div class="t-sub ltr">' + esc(p.repo.replace('https://github.com/', '')) + '</div></td>' +
-      '<td>' + (url ? '<a class="t-link ltr" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\//, '')) + '</a>' : '<span class="note">—</span>') + '</td>' +
-      '<td>' + statusCell(projectStatus(p)) + '</td>' +
+      '<td>' + (url ? '<a class="t-link ltr" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\//, '')) + '</a>' : '<span class="note">' + (p.kind === 'database' ? esc(t('dbRowsCount', { n: (p.tables || []).reduce(function (a, x) { return a + (x.rowCount || 0); }, 0) })) : p.kind === 'cron' ? esc((p.crons || []).length + ' ' + t('cronKind')) : '—') + '</span>') + '</td>' +
+      '<td>' + projectCell(p) + '</td>' +
       '<td class="t-nowrap"><span class="note">' + esc(ago(projectUpdated(p))) + '</span></td>' +
       '<td style="width:44px"><span class="kebab">' +
         '<button class="kebab-btn" data-act="kebab" aria-expanded="false" aria-label="' + esc(t('colActions') || 'menu') + '">' +
@@ -437,9 +485,8 @@ function renderStorage() {
 function renderAnalytics() {
   var v = el('view-analytics');
   var all = allDeploys();
-  var done = all.filter(function (r) { return r.deploy.status === 'live' || r.deploy.status === 'failed' || r.deploy.status === 'crashed'; });
-  var ok = all.filter(function (r) { return r.deploy.status === 'live' || r.deploy.status === 'asleep' || r.deploy.status === 'stopped'; }).length;
-  var rate = done.length ? Math.round(ok / done.length * 100) : null;
+  var bad = all.filter(function (r) { return r.deploy.status === 'failed' || r.deploy.status === 'crashed'; }).length;
+  var rate = all.length ? Math.round((all.length - bad) / all.length * 100) : null;
   var times = [];
   all.forEach(function (r) {
     if (r.deploy.startedAt && r.deploy.finishedAt) {
@@ -566,6 +613,8 @@ function toast(msg) {
 /* ---------- create ---------- */
 
 function createModal(kind) {
+  if (kind === 'database') return databaseModal();
+  if (kind === 'cron') return cronModal();
   var type = kind === 'static' ? 'static' : 'auto';
   var body = '' +
     '<div class="field"><label for="f-repo">' + t('repo') + '</label>' +
@@ -623,12 +672,62 @@ function submitCreate() {
     msg.textContent = (err && err.message) || t('err');
   });
 }
-function soonModal(kind) {
-  var label = kind === 'database' ? t('db') : t('cron');
-  openModal(t('soonTitle'),
-    '<p class="note">' + t('soonBody', { x: label }) + '</p>',
+function databaseModal() {
+  var body = '' +
+    '<div class="field"><label for="d-name">' + t('dbName') + '</label>' +
+      '<input id="d-name" type="text" placeholder="app-data" autocomplete="off" spellcheck="false"></div>' +
+    '<p class="note">' + t('dbLimits', { t: 8, r: 500, c: 12, v: 500 }) + '</p>' +
+    '<div class="msg" id="d-msg"></div>';
+  openModal(t('dbNew'), body,
     '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
-    '<button class="btn primary" data-act="new">' + t('soonCta') + '</button>');
+    '<button class="btn primary" id="d-submit">' + t('dbCreate') + '</button>');
+  el('d-submit').addEventListener('click', function () {
+    var name = el('d-name').value.trim() || 'database';
+    var btn = el('d-submit');
+    btn.disabled = true; btn.textContent = t('creating');
+    api('/api/projects', { method: 'POST', body: { kind: 'database', name: name } })
+      .then(function (res) {
+        closeModal(); toast(t('createOk'));
+        return load().then(function () {
+          if (res && res.project) { window.location.hash = '#/projects'; projectSettings(res.project.id); }
+        });
+      })
+      .catch(function (err) {
+        btn.disabled = false; btn.textContent = t('dbCreate');
+        var m = el('d-msg'); m.className = 'msg err'; m.textContent = (err && err.message) || t('err');
+      });
+  });
+}
+function cronModal() {
+  var body = '' +
+    '<div class="field"><label for="c-name">' + t('cronName') + '</label><input id="c-name" class="mono-input" type="text" placeholder="nightly_cleanup" autocomplete="off" spellcheck="false"></div>' +
+    '<div class="field"><label for="c-schedule">' + t('cronSchedule') + '</label><input id="c-schedule" class="mono-input" type="text" value="*/15 * * * *" autocomplete="off" spellcheck="false"><div class="hint">' + t('cronScheduleHint') + '</div></div>' +
+    '<div class="field"><label for="c-command">' + t('cronCommand') + '</label><input id="c-command" class="mono-input" type="text" placeholder="node scripts/cleanup.js" autocomplete="off" spellcheck="false"><div class="hint">' + t('cronCommandHint') + '</div></div>' +
+    '<p class="note">' + t('cronLimits', { n: 5, r: 10, s: 60 }) + '</p>' +
+    '<div class="msg" id="c-msg"></div>';
+  openModal(t('cronNew'), body,
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn primary" id="c-submit">' + t('cronCreate') + '</button>');
+  el('c-submit').addEventListener('click', function () {
+    var name = el('c-name').value.trim();
+    var schedule = el('c-schedule').value.trim();
+    var command = el('c-command').value.trim();
+    var msg = el('c-msg');
+    if (!name || !command) { msg.className = 'msg err'; msg.textContent = t('cronCommand'); return; }
+    var btn = el('c-submit');
+    btn.disabled = true; btn.textContent = t('creating');
+    api('/api/projects', { method: 'POST', body: { kind: 'cron', name: name, cronName: name, schedule: schedule, command: command } })
+      .then(function (res) {
+        closeModal(); toast(t('createOk'));
+        return load().then(function () {
+          if (res && res.project) { window.location.hash = '#/projects'; projectSettings(res.project.id); }
+        });
+      })
+      .catch(function (err) {
+        btn.disabled = false; btn.textContent = t('cronCreate');
+        msg.className = 'msg err'; msg.textContent = (err && err.message) || t('err');
+      });
+  });
 }
 
 /* ---------- project actions ---------- */
@@ -684,9 +783,189 @@ function openLogs(deployId, projectId) {
 
 /* ---------- project settings drawer ---------- */
 
+/* ---------- database projects: real tables, real rows ---------- */
+
+function dbSettings(id) {
+  var p = projectById(id);
+  if (!p) return;
+  api('/api/projects/' + id + '/db').then(function (data) {
+    dbRender(id, data);
+  }).catch(function (e) {
+    openDrawer(p.name, '<div class="msg err">' + esc((e && e.message) || t('err')) + '</div>');
+  });
+}
+function dbRender(id, data) {
+  var p = projectById(id);
+  var limits = data.limits || {};
+  var tables = data.tables || [];
+  var html = '<p class="note" style="margin-bottom:14px">' + t('dbLimits', { t: limits.tables, r: limits.rows, c: limits.columns, v: limits.valueChars }) + '</p>';
+  html += '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('dbAddTable') + '</h2></div><div class="card-b">' +
+    '<div class="grid-2"><input id="nt-name" class="mono-input" type="text" placeholder="' + t('dbTable') + '" autocomplete="off" spellcheck="false">' +
+    '<input id="nt-cols" class="mono-input" type="text" placeholder="title, body, number:score" autocomplete="off" spellcheck="false"></div>' +
+    '<div class="hint">' + t('dbColumnsHint') + '</div>' +
+    '<div style="margin-top:10px"><button class="btn ghost sm" id="nt-add">' + t('dbAddTable') + '</button></div>' +
+    '<div class="msg" id="nt-msg"></div></div></div>';
+
+  if (!tables.length) {
+    html += '<div class="card"><div class="empty-inline">' + t('dbNone') + '</div></div>';
+  } else {
+    tables.forEach(function (table) {
+      var rows = table.rows || [];
+      var head = table.columns.map(function (c) { return '<th>' + esc(c.name) + '</th>'; }).join('');
+      var body = rows.length ? rows.map(function (row) {
+        var cells = table.columns.map(function (c) {
+          var v = row.values ? row.values[c.name] : '';
+          return '<td class="mono" style="font-size:12px">' + esc(v === null || v === undefined ? '' : v) + '</td>';
+        }).join('');
+        return '<tr>' + cells + '<td style="width:36px"><button class="x" data-del-row="' + esc(row.id) + '" aria-label="' + t('del') + '">×</button></td></tr>';
+      }).join('') : '<tr><td colspan="' + (table.columns.length + 1) + '"><span class="note">' + t('dbNone') + '</span></td></tr>';
+      var inputs = table.columns.map(function (c) {
+        return '<input class="mono-input db-val" data-col="' + esc(c.name) + '" type="text" placeholder="' + esc(c.name) + '" autocomplete="off" spellcheck="false">';
+      }).join('');
+      html += '<div class="card" style="margin-bottom:14px" data-table="' + esc(table.id) + '">' +
+        '<div class="card-h"><h2 class="mono">' + esc(table.name) + '</h2><span class="spacer" style="flex:1"></span>' +
+        '<span class="note">' + t('dbRowsCount', { n: rows.length }) + '</span>' +
+        '<button class="btn danger sm" data-del-table="' + esc(table.id) + '">' + t('dbDeleteTable') + '</button></div>' +
+        '<div class="table-wrap"><table><thead><tr>' + head + '<th></th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+        '<div class="card-b" style="border-top:1px solid var(--line)">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + inputs +
+          '<button class="btn ghost sm" data-add-row="' + esc(table.id) + '">' + t('dbAddRow') + '</button></div>' +
+          '<div class="msg" data-row-msg></div>' +
+        '</div></div>';
+    });
+  }
+  openDrawer((p ? p.name : '') + ' · ' + t('dbTitle'), html);
+  var body = el('drawerBody');
+
+  el('nt-add').addEventListener('click', function () {
+    var name = el('nt-name').value.trim();
+    var raw = el('nt-cols').value.trim();
+    var cols = raw ? raw.split(',').map(function (piece) {
+      var part = piece.trim();
+      var num = part.indexOf('number:') === 0;
+      return { name: num ? part.slice(7).trim() : part, type: num ? 'number' : 'text' };
+    }) : [];
+    var msg = el('nt-msg');
+    api('/api/projects/' + id + '/db/tables', { method: 'POST', body: { name: name, columns: cols } })
+      .then(function () { toast(t('dbSaved')); return load().then(function () { dbSettings(id); }); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+
+  body.querySelectorAll('[data-add-row]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var tableId = btn.getAttribute('data-add-row');
+      var card = btn.closest('[data-table]');
+      var values = {};
+      card.querySelectorAll('.db-val').forEach(function (input) { values[input.getAttribute('data-col')] = input.value; });
+      api('/api/projects/' + id + '/db/rows', { method: 'POST', body: { tableId: tableId, values: values } })
+        .then(function () { toast(t('dbSaved')); return load().then(function () { dbSettings(id); }); })
+        .catch(function (e) { var m = card.querySelector('[data-row-msg]'); m.className = 'msg err'; m.textContent = (e && e.message) || t('err'); });
+    });
+  });
+  body.querySelectorAll('[data-del-row]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('[data-table]');
+      api('/api/projects/' + id + '/db/delete', { method: 'POST', body: { tableId: card.getAttribute('data-table'), rowId: btn.getAttribute('data-del-row') } })
+        .then(function () { return load().then(function () { dbSettings(id); }); })
+        .catch(function (e) { toast((e && e.message) || t('err')); });
+    });
+  });
+  body.querySelectorAll('[data-del-table]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      api('/api/projects/' + id + '/db/delete', { method: 'POST', body: { tableId: btn.getAttribute('data-del-table') } })
+        .then(function () { return load().then(function () { dbSettings(id); }); })
+        .catch(function (e) { toast((e && e.message) || t('err')); });
+    });
+  });
+}
+
+/* ---------- cron projects: real scheduled runs ---------- */
+
+function cronSettings(id) {
+  var p = projectById(id);
+  if (!p) return;
+  api('/api/projects/' + id + '/crons').then(function (data) {
+    cronRender(id, data);
+  }).catch(function (e) {
+    openDrawer(p.name, '<div class="msg err">' + esc((e && e.message) || t('err')) + '</div>');
+  });
+}
+function cronRender(id, data) {
+  var p = projectById(id);
+  var limits = data.limits || {};
+  var crons = data.crons || [];
+  var html = '<p class="note" style="margin-bottom:14px">' + t('cronLimits', { n: limits.perProject, r: limits.runsKept, s: Math.round((limits.timeoutMs || 60000) / 1000) }) + '</p>';
+
+  if (!crons.length) {
+    html += '<div class="card" style="margin-bottom:14px"><div class="empty-inline">' + t('cronNone') + '</div></div>';
+  }
+  crons.forEach(function (cron) {
+    var last = (cron.runs || [])[0];
+    var statusText = cron.lastStatus === 'ok' ? t('cronOk') : cron.lastStatus === 'failed' ? t('cronFailed') : t('cronNever');
+    var dot = cron.lastStatus === 'ok' ? 'live' : cron.lastStatus === 'failed' ? 'failed' : 'idle';
+    html += '<div class="card" style="margin-bottom:14px" data-cron="' + esc(cron.id) + '">' +
+      '<div class="card-h"><h2 class="mono">' + esc(cron.name) + '</h2><span class="spacer" style="flex:1"></span>' +
+      '<span class="status"><i class="dot ' + dot + '" aria-hidden="true"></i>' + esc(statusText) + '</span></div>' +
+      '<div class="card-b">' +
+        '<div class="grid-2" style="margin-bottom:10px">' +
+          '<div><div class="note">' + t('cronSchedule') + '</div><div class="mono ltr" style="font-size:12.5px">' + esc(cron.schedule) + '</div></div>' +
+          '<div><div class="note">' + t('cronCommand') + '</div><div class="mono ltr" style="font-size:12.5px;word-break:break-all">' + esc(cron.command) + '</div></div>' +
+        '</div>' +
+        '<div class="note">' + t('cronLastRun') + ': ' + (cron.lastRunAt ? esc(ago(cron.lastRunAt)) : t('cronNever')) + '</div>' +
+        '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary sm" data-run="' + esc(cron.id) + '">' + t('cronRun') + '</button>' +
+        '<button class="btn danger sm" data-del-cron="' + esc(cron.id) + '">' + t('cronDelete') + '</button></div>' +
+        (last ? '<div class="note" style="margin-top:14px">' + t('cronOutput') + '</div><div class="logbox" style="max-height:220px">' + esc(last.output || '') + '</div>' : '') +
+        '<div class="msg" data-cron-msg></div>' +
+      '</div></div>';
+  });
+
+  html += '<div class="card"><div class="card-h"><h2>' + t('cronAdd') + '</h2></div><div class="card-b">' +
+    '<div class="grid-2"><input id="nc-name" class="mono-input" type="text" placeholder="' + t('cronName') + '" autocomplete="off" spellcheck="false">' +
+    '<input id="nc-schedule" class="mono-input" type="text" value="*/15 * * * *" autocomplete="off" spellcheck="false"></div>' +
+    '<div class="hint">' + t('cronScheduleHint') + '</div>' +
+    '<div style="margin-top:10px"><input id="nc-command" class="mono-input" type="text" placeholder="node scripts/cleanup.js" autocomplete="off" spellcheck="false"></div>' +
+    '<div style="margin-top:10px"><button class="btn ghost sm" id="nc-add">' + t('cronAdd') + '</button></div>' +
+    '<div class="msg" id="nc-msg"></div></div></div>';
+
+  openDrawer((p ? p.name : '') + ' · ' + t('cronKind'), html);
+  var body = el('drawerBody');
+
+  el('nc-add').addEventListener('click', function () {
+    var msg = el('nc-msg');
+    api('/api/projects/' + id + '/crons', {
+      method: 'POST',
+      body: { name: el('nc-name').value.trim(), schedule: el('nc-schedule').value.trim(), command: el('nc-command').value.trim() }
+    }).then(function () { toast(t('createOk')); return load().then(function () { cronSettings(id); }); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+  body.querySelectorAll('[data-run]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('[data-cron]');
+      var msg = card.querySelector('[data-cron-msg]');
+      btn.disabled = true;
+      btn.textContent = t('cronRunning');
+      api('/api/projects/' + id + '/crons/run', { method: 'POST', body: { cronId: btn.getAttribute('data-run') } })
+        .then(function (res) {
+          toast(res && res.run && res.run.status === 'ok' ? t('cronOk') : t('cronFailed'));
+          return load().then(function () { cronSettings(id); });
+        })
+        .catch(function (e) { btn.disabled = false; btn.textContent = t('cronRun'); msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+    });
+  });
+  body.querySelectorAll('[data-del-cron]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      api('/api/projects/' + id + '/crons/delete', { method: 'POST', body: { cronId: btn.getAttribute('data-del-cron') } })
+        .then(function () { return load().then(function () { cronSettings(id); }); })
+        .catch(function (e) { toast((e && e.message) || t('err')); });
+    });
+  });
+}
+
 function projectSettings(id) {
   var p = projectById(id);
   if (!p) return;
+  if (p.kind === 'database') return dbSettings(id);
+  if (p.kind === 'cron') return cronSettings(id);
   var env = p.env || {};
   var envKeys = Object.keys(env);
   var envRows = envKeys.length ? envKeys.map(function (k) {
@@ -834,8 +1113,7 @@ document.addEventListener('click', function (e) {
     var act = target.getAttribute('data-act');
     if (act === 'new') { closeAllMenus(); createModal('web'); return; }
     if (act === 'new-kind') {
-      var kind = target.getAttribute('data-kind');
-      if (kind === 'database' || kind === 'cron') soonModal(kind); else createModal(kind);
+      createModal(target.getAttribute('data-kind'));
       return;
     }
     if (act === 'close-modal') { closeModal(); return; }
