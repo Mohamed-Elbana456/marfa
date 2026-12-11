@@ -15,6 +15,9 @@ const { spawn } = require('node:child_process');
 const dns = require('node:dns').promises;
 
 const MAX_TARBALL = 80 * 1024 * 1024;
+// Unpacked size cap: the instance has 512MB of RAM and a small disk, and a
+// build must never be able to eat the whole thing.
+const MAX_UNPACKED = 400 * 1024 * 1024;
 const MAX_LOG_LINES = 4000;
 const BUILD_TIMEOUT_MS = Number(process.env.MARFA_BUILD_TIMEOUT_MS || 6 * 60 * 1000);
 const MAX_APPS = Number(process.env.MARFA_MAX_APPS || 2);
@@ -364,81 +367,141 @@ function pythonStartCmd(dir) {
   return '';
 }
 
-function downloadTarball(owner, repo, ref, token) {
+// Streams the archive to disk. Buffering it in memory was what took the
+// instance down: one 40MB tarball plus its unpacked copy is most of 512MB.
+function downloadTarballToFile(owner, repo, ref, token, destFile) {
+  const headers = { 'User-Agent': 'marfa-deploy' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   return new Promise((resolve, reject) => {
-    const url = `https://codeload.github.com/${owner}/${repo}/tar.gz/${ref}`;
-    const headers = { 'User-Agent': 'marfa-deploy' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    https.get(url, { headers }, (res) => {
-      if (res.statusCode === 302 || res.statusCode === 301) {
-        https.get(res.headers.location, { headers }, (r2) => collect(r2, resolve, reject)).on('error', reject);
-        return;
-      }
-      if (res.statusCode === 404 && ref === 'main') {
-        res.resume();
-        downloadTarball(owner, repo, 'master', token).then(resolve, reject);
-        return;
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(new Error(`download failed (${res.statusCode})`));
-        return;
-      }
-      collect(res, resolve, reject);
-    }).on('error', reject);
-
-    function collect(stream, ok, bad) {
-      const chunks = [];
-      let size = 0;
-      stream.on('data', (c) => {
-        size += c.length;
-        if (size > MAX_TARBALL) { stream.destroy(); bad(new Error('repo archive is larger than 80MB')); return; }
-        chunks.push(c);
-      });
-      stream.on('end', () => ok(Buffer.concat(chunks)));
-      stream.on('error', bad);
-    }
+    let hops = 0;
+    const go = (url) => {
+      https.get(url, { headers }, (res) => {
+        if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
+          res.resume();
+          if (hops++ > 3) { reject(new Error('too many redirects')); return; }
+          go(res.headers.location);
+          return;
+        }
+        if (res.statusCode === 404 && ref === 'main') {
+          res.resume();
+          downloadTarballToFile(owner, repo, 'master', token, destFile).then(resolve, reject);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`download failed (${res.statusCode})`));
+          return;
+        }
+        let size = 0;
+        let settled = false;
+        const out = fs.createWriteStream(destFile);
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size > MAX_TARBALL && !settled) {
+            settled = true;
+            res.destroy();
+            out.destroy();
+            reject(new Error('repo archive is larger than 80MB'));
+          }
+        });
+        res.on('error', (err) => { if (!settled) { settled = true; reject(err); } });
+        out.on('error', (err) => { if (!settled) { settled = true; reject(err); } });
+        out.on('finish', () => { if (!settled) { settled = true; resolve(size); } });
+        res.pipe(out);
+      }).on('error', reject);
+    };
+    go(`https://codeload.github.com/${owner}/${repo}/tar.gz/${ref}`);
   });
 }
 
-// Minimal tar reader: regular files and directories only.
-function untar(gz, destDir) {
-  const buf = zlib.gunzipSync(gz);
+// gunzip to a file on disk, never into a single Buffer.
+function gunzipToFile(gzFile, tarFile) {
+  return new Promise((resolve, reject) => {
+    const input = fs.createReadStream(gzFile);
+    const gunzip = zlib.createGunzip();
+    const out = fs.createWriteStream(tarFile);
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      input.destroy();
+      gunzip.destroy();
+      out.destroy();
+      reject(err);
+    };
+    gunzip.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_UNPACKED) fail(new Error('the repo unpacks to more than 400MB'));
+    });
+    input.on('error', fail);
+    gunzip.on('error', fail);
+    out.on('error', fail);
+    out.on('finish', () => { if (!settled) { settled = true; resolve(size); } });
+    input.pipe(gunzip).pipe(out);
+  });
+}
+
+// Minimal tar reader over a file on disk: regular files and directories only.
+// Reads 512-byte headers and copies each file in chunks, so peak memory is one
+// chunk instead of the whole archive.
+function untarFile(tarFile, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
   const root = path.resolve(destDir);
-  let off = 0;
+  const total = fs.statSync(tarFile).size;
+  const fd = fs.openSync(tarFile, 'r');
+  const header = Buffer.alloc(512);
+  const chunk = Buffer.alloc(256 * 1024);
+  let pos = 0;
   let files = 0;
   let longName = null;
-  while (off + 512 <= buf.length) {
-    const head = buf.subarray(off, off + 512);
-    let empty = true;
-    for (let i = 0; i < 512; i += 1) if (head[i] !== 0) { empty = false; break; }
-    if (empty) break;
-    const name = cstr(head, 0, 100);
-    const size = parseInt(cstr(head, 124, 12).trim() || '0', 8) || 0;
-    const type = String.fromCharCode(head[156] || 48);
-    const prefix = cstr(head, 345, 155);
-    off += 512;
-    const data = buf.subarray(off, off + size);
-    off += Math.ceil(size / 512) * 512;
+  try {
+    while (pos + 512 <= total) {
+      if (fs.readSync(fd, header, 0, 512, pos) < 512) break;
+      let empty = true;
+      for (let i = 0; i < 512; i += 1) if (header[i] !== 0) { empty = false; break; }
+      if (empty) break;
+      const name = cstr(header, 0, 100);
+      const size = parseInt(cstr(header, 124, 12).trim() || '0', 8) || 0;
+      const type = String.fromCharCode(header[156] || 48);
+      const prefix = cstr(header, 345, 155);
+      const dataStart = pos + 512;
+      pos = dataStart + Math.ceil(size / 512) * 512;
 
-    if (type === 'L') { longName = data.toString('utf8').replace(/\0+$/, ''); continue; }
-    let rel = longName || (prefix ? `${prefix}/${name}` : name);
-    longName = null;
-    // strip the single top-level folder github adds
-    const slash = rel.indexOf('/');
-    if (slash === -1) continue;
-    rel = rel.slice(slash + 1);
-    if (!rel) continue;
-    const target = path.resolve(root, rel);
-    if (!target.startsWith(root + path.sep)) continue; // traversal guard
-    if (type === '5') { fs.mkdirSync(target, { recursive: true }); continue; }
-    if (type !== '0' && type !== '7' && type !== 'x' && type !== 'g') continue;
-    if (type === 'x' || type === 'g') continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, data);
-    files += 1;
-    if (files > 8000) throw new Error('repo has more than 8000 files');
+      if (type === 'L') {
+        const buf = Buffer.alloc(Math.min(size, 4096));
+        fs.readSync(fd, buf, 0, buf.length, dataStart);
+        longName = buf.toString('utf8').replace(/\0+$/, '');
+        continue;
+      }
+      let rel = longName || (prefix ? `${prefix}/${name}` : name);
+      longName = null;
+      const slash = rel.indexOf('/');
+      if (slash === -1) continue;
+      rel = rel.slice(slash + 1);
+      if (!rel) continue;
+      const target = path.resolve(root, rel);
+      if (!target.startsWith(root + path.sep)) continue; // traversal guard
+      if (type === '5') { fs.mkdirSync(target, { recursive: true }); continue; }
+      if (type !== '0' && type !== '7') continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const out = fs.openSync(target, 'w');
+      let left = size;
+      let at = dataStart;
+      while (left > 0) {
+        const want = Math.min(left, chunk.length);
+        const read = fs.readSync(fd, chunk, 0, want, at);
+        if (read <= 0) break;
+        fs.writeSync(out, chunk, 0, read);
+        left -= read;
+        at += read;
+      }
+      fs.closeSync(out);
+      files += 1;
+      if (files > 8000) throw new Error('repo has more than 8000 files');
+    }
+  } finally {
+    fs.closeSync(fd);
   }
   return files;
 }
@@ -735,6 +798,12 @@ class Engine {
     const dir = path.join(this.dataDir, 'builds', deploy.id);
     const log = (line, kind) => this.log(deploy.id, line, kind);
     try {
+      // One build at a time (the queue sees to that), and never start one the
+      // instance cannot hold: npm and a bundler want a few hundred MB.
+      const mem = memoryView();
+      if (mem.available && mem.available < 120 * 1024 * 1024) {
+        throw new Error(`not enough memory to build right now: ${Math.round(mem.available / 1048576)}MB free on this instance. Wait for the other app to go to sleep, then deploy again.`);
+      }
       fs.rmSync(dir, { recursive: true, force: true });
       fs.mkdirSync(dir, { recursive: true });
 
@@ -761,9 +830,15 @@ class Engine {
         deploy.commit = ref;
       }
 
-      const tar = await downloadTarball(parsed.owner, parsed.repo, deploy.commit, this.token);
-      log(`downloaded ${(tar.length / 1024).toFixed(0)}KB archive`, 'out');
-      const files = untar(tar, dir);
+      const tarFile = path.join(dir, '.marfa-repo.tar.gz');
+      const plainTar = path.join(dir, '.marfa-repo.tar');
+      const tarBytes = await downloadTarballToFile(parsed.owner, parsed.repo, deploy.commit, this.token, tarFile);
+      log(`downloaded ${(tarBytes / 1024).toFixed(0)}KB archive`, 'out');
+      const unpacked = await gunzipToFile(tarFile, plainTar);
+      log(`unpacked ${(unpacked / (1024 * 1024)).toFixed(1)}MB in memory-safe chunks`, 'out');
+      const files = untarFile(plainTar, dir);
+      fs.rmSync(tarFile, { force: true });
+      fs.rmSync(plainTar, { force: true });
       log(`unpacked ${files} files`, 'out');
       this.store.save();
 
@@ -976,6 +1051,7 @@ class Engine {
         if (entry.name === deploy.id) continue;
         const running = this.runner.running.has(entry.name);
         if (running) continue;
+        this.bus.buffers.delete(entry.name);
         fs.rm(path.join(buildsDir, entry.name), { recursive: true, force: true }, () => {});
       }
     });
