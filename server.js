@@ -57,6 +57,32 @@ function sessionCookie(data) {
   return cookie('marfa_session', token, SESSION_TTL_SECONDS);
 }
 
+// The site owner. Only this address can open /admin.html and reset passwords.
+const OWNER_EMAIL = (process.env.MARFA_OWNER_EMAIL || 'mohamedelbana100500@gmail.com').toLowerCase();
+
+function isOwner(session) {
+  return Boolean(session && session.email && String(session.email).toLowerCase() === OWNER_EMAIL);
+}
+
+// A session carries the password epoch it was issued with. Resetting a password
+// bumps the stored epoch, so every older cookie for that account stops working.
+function passwordEpoch(user) {
+  const cred = user && user.providers && user.providers.password;
+  return cred && typeof cred.epoch === 'number' ? cred.epoch : 0;
+}
+
+async function sessionStillValid(session) {
+  if (!session || !session.email) return false;
+  if (typeof session.ep !== 'number') return true; // cookies from before this change
+  try {
+    const user = await storeGetUser(session.email);
+    if (!user) return true;
+    return passwordEpoch(user) === session.ep;
+  } catch {
+    return true; // a storage hiccup must not sign everybody out
+  }
+}
+
 function getSession(req) {
   const raw = parseCookies(req)['marfa_session'];
   if (!raw) return null;
@@ -204,6 +230,17 @@ async function storeSaveUser(user) {
   });
   if (!res.ok) throw new Error(`accounts: save failed (${res.status}) ${(await res.text().catch(() => '')).slice(0, 200)}`);
   return user;
+}
+
+async function storeListUsers() {
+  if (!USE_SUPABASE) {
+    return Object.values(fileStore.users).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  }
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?select=*&order=created_at.asc`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) throw new Error(`accounts: list failed (${res.status})`);
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.map(rowToUser) : [];
 }
 
 // Touched by /health so a quiet Supabase project does not pause itself.
@@ -466,7 +503,7 @@ async function finishAuth(req, res, providerName, query) {
       console.error(`accounts: could not record ${providerName} sign-in: ${err.message}`);
     }
     // Both cookies must go out in one Set-Cookie header list: a second setHeader would replace the first.
-    redirect(res, '/app.html', [sessionCookie({ provider: providerName, ...profile }), cookie('marfa_state', '', 0)]);
+    redirect(res, '/app.html', [sessionCookie({ provider: providerName, ...profile, ep: 0 }), cookie('marfa_state', '', 0)]);
   } catch (err) {
     return html(res, 502, `<h1>Sign-in failed</h1><pre>${String(err.message).replace(/[<>&]/g, '')}</pre>`);
   }
@@ -520,7 +557,7 @@ async function handleSignup(req, res) {
   clearAttempts(req);
   console.log(`accounts: created ${user.id} (${email})`);
   return json(res, 201, { provider: 'email', name: user.name, email: user.email },
-    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email })]);
+    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email, ep: passwordEpoch(user) })]);
 }
 
 async function handleSignin(req, res) {
@@ -559,7 +596,7 @@ async function handleSignin(req, res) {
 
   clearAttempts(req);
   return json(res, 200, { provider: 'email', name: user.name, email: user.email },
-    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email })]);
+    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email, ep: passwordEpoch(user) })]);
 }
 
 const MIME = {
@@ -607,7 +644,65 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/me') {
     const session = getSession(req);
     if (!session) return json(res, 401, { error: 'not signed in' });
-    return json(res, 200, { provider: session.provider, name: session.name, email: session.email });
+    if (!(await sessionStillValid(session))) return json(res, 401, { error: 'session_expired' });
+    return json(res, 200, { provider: session.provider, name: session.name, email: session.email, owner: isOwner(session) });
+  }
+  if (p === '/admin.html') {
+    const session = getSession(req);
+    if (!isOwner(session) || !(await sessionStillValid(session))) return redirect(res, '/app.html');
+    return serveStatic(res, p);
+  }
+  if (p === '/api/admin/accounts') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' });
+    const session = getSession(req);
+    if (!isOwner(session) || !(await sessionStillValid(session))) return json(res, 401, { error: 'not_allowed' });
+    try {
+      const users = await storeListUsers();
+      return json(res, 200, {
+        owner: OWNER_EMAIL,
+        accounts: users.map((u) => ({
+          email: u.email,
+          name: u.name,
+          createdAt: u.createdAt,
+          providers: Object.keys(u.providers || {}),
+          hasPassword: Boolean(u.providers && u.providers.password),
+        })),
+      });
+    } catch (err) {
+      console.error(err.message);
+      return json(res, 503, { error: 'storage_unavailable' });
+    }
+  }
+  if (p === '/api/admin/password') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    const session = getSession(req);
+    if (!isOwner(session) || !(await sessionStillValid(session))) return json(res, 401, { error: 'not_allowed' });
+    if (!sameOriginPost(req)) return json(res, 415, { error: 'unsupported_media_type' });
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return json(res, err.status || 400, { error: 'invalid_body' });
+    }
+    const email = normalizeEmail(body.email);
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!validEmail(email)) return json(res, 400, { error: 'invalid_email' });
+    if (password.length < PASSWORD_MIN) return json(res, 400, { error: 'weak_password', min: PASSWORD_MIN });
+    if (password.length > PASSWORD_MAX) return json(res, 400, { error: 'invalid_password' });
+    try {
+      const user = await storeGetUser(email);
+      if (!user) return json(res, 404, { error: 'no_such_account' });
+      const nextEpoch = passwordEpoch(user) + 1;
+      user.providers = user.providers || {};
+      user.providers.password = { ...hashPassword(password), epoch: nextEpoch };
+      user.updatedAt = new Date().toISOString();
+      await storeSaveUser(user);
+      console.log(`accounts: owner reset the password for ${email} (epoch ${nextEpoch})`);
+      return json(res, 200, { ok: true, email, sessionsInvalidated: nextEpoch });
+    } catch (err) {
+      console.error(err.message);
+      return json(res, 503, { error: 'storage_unavailable' });
+    }
   }
   if (p === '/api/signup') {
     if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
