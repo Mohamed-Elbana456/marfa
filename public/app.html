@@ -78,6 +78,14 @@ p{margin:0}
   color:#fff;font-size:13px;font-weight:500;cursor:pointer;display:grid;place-items:center;padding:0;
 }
 .avatar:hover{border-color:var(--violet)}
+.icon-btn{
+  position:relative;width:32px;height:32px;border-radius:8px;border:1px solid transparent;background:transparent;
+  color:var(--fg-2);cursor:pointer;display:grid;place-items:center;padding:0;
+}
+.icon-btn:hover{background:var(--card);border-color:var(--line);color:#fff}
+.icon-btn svg{width:17px;height:17px}
+.bell-dot{position:absolute;top:5px;inset-inline-end:5px;width:7px;height:7px;border-radius:50%;background:var(--violet)}
+.kbd{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);font-family:var(--fm);font-size:10px;color:#71717A;border:1px solid var(--line);border-radius:4px;padding:1px 4px;pointer-events:none}
 .menu-btn{
   display:none;width:36px;height:36px;border-radius:8px;border:1px solid var(--line);
   background:transparent;color:var(--fg);cursor:pointer;place-items:center;padding:0;
@@ -256,6 +264,13 @@ tbody tr:hover{background:var(--card-2)}
 .bar i{display:block;background:var(--violet);border-radius:6px 6px 0 0;width:100%}
 .bars-wrap{padding-bottom:26px}
 
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.chips-row{display:flex;gap:6px;flex-wrap:wrap}
+.fchip{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--fg-2);font-family:inherit;font-size:12.5px;cursor:pointer}
+.fchip:hover{color:#fff;border-color:var(--violet)}
+.fchip.on{background:var(--card);color:#fff;border-color:var(--line)}
+.sortsel{height:30px;margin-inline-start:auto;padding:0 8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--fg);font-family:inherit;font-size:12.5px;width:auto}
+
 /* forms */
 .field{margin-bottom:12px}
 .field label{display:block;font-size:12.5px;color:var(--fg-2);margin-bottom:6px}
@@ -357,11 +372,21 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
   <div class="search">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
     <input id="searchInput" type="search" autocomplete="off" placeholder="ابحث في المشاريع" aria-label="ابحث في المشاريع">
+    <span class="kbd" aria-hidden="true">⌘K</span>
   </div>
   <div class="top-actions">
-    <button class="btn primary sm" id="newBtn">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      <span data-i18n="newProject">مشروع جديد</span>
+    <span class="newmenu-wrap">
+      <button class="btn primary sm" id="newBtn" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span data-i18n="newProject">مشروع جديد</span>
+      </button>
+    </span>
+    <button class="icon-btn" id="bellBtn" aria-label="الإشعارات" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
+      <span class="bell-dot" id="bellDot" hidden></span>
+    </button>
+    <button class="icon-btn" id="feedbackBtn" aria-label="اقتراح أو مشكلة">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.5L4 21l1.5-4.4A8.5 8.5 0 1 1 21 12z"/></svg>
     </button>
     <button class="lang-btn" id="langBtn" aria-label="تغيير اللغة">EN</button>
     <button class="avatar" id="avatarBtn" aria-expanded="false" aria-haspopup="menu" aria-controls="accountMenu"><span id="avatarInit">م</span></button>
@@ -374,6 +399,14 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
     <div class="pop-mail" id="acctMail">—</div>
     <span class="pop-prov" id="acctProv">—</span>
   </div>
+  <a href="#/settings" role="menuitem" id="acctProfile">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-3.5 4-5 7-5s5.5 1.5 7 5"/></svg>
+    <span data-i18n="profile">الحساب</span>
+  </a>
+  <a href="#/settings" role="menuitem" id="acctTokens">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M18 12v3M15 12v2"/></svg>
+    <span data-i18n="tokens">مفاتيح الـ API</span>
+  </a>
   <a href="#/settings" role="menuitem" id="acctSettings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
     <span data-i18n="settings">الإعدادات</span>
@@ -414,6 +447,22 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
       <span data-i18n="settings">الإعدادات</span>
     </a>
+    <a class="side-item" href="#/logs" data-view="logs">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
+      <span data-i18n="logs">السجلات</span>
+    </a>
+    <a class="side-item" href="#/integrations" data-view="integrations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V4h6v3"/><path d="M5 7h14v6a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5z"/><path d="M12 18v3"/></svg>
+      <span data-i18n="integrations">التكاملات</span>
+    </a>
+    <a class="side-item" href="#/docs" data-view="docs">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M8 7h8M8 11h8M8 15h5"/></svg>
+      <span data-i18n="docs">الدليل</span>
+    </a>
+    <a class="side-item" href="#/status" data-view="status">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+      <span data-i18n="status">الحالة</span>
+    </a>
   </nav>
   <div class="side-foot">
     <div class="side-user">
@@ -439,6 +488,10 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
   <section class="view" id="view-storage" hidden></section>
   <section class="view" id="view-analytics" hidden></section>
   <section class="view" id="view-settings" hidden></section>
+  <section class="view" id="view-logs" hidden></section>
+  <section class="view" id="view-integrations" hidden></section>
+  <section class="view" id="view-docs" hidden></section>
+  <section class="view" id="view-status" hidden></section>
 </main>
 
 <div class="overlay" id="overlay"></div>
