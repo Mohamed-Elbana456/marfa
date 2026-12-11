@@ -1034,7 +1034,7 @@ async function restoreUploadObject(store, dataDir, deploy) {
   } catch (err) { return false; }
 }
 
-function serveFrom(baseDir, urlPath, res) {
+function serveFrom(baseDir, urlPath, res, prefix) {
   let rel;
   try { rel = decodeURIComponent(urlPath.split('?')[0]); } catch { rel = urlPath; }
   rel = rel.replace(/^\/+/, '');
@@ -1047,14 +1047,25 @@ function serveFrom(baseDir, urlPath, res) {
     return;
   }
   fs.stat(full, (err, stat) => {
-    if (!err && stat.isDirectory()) return serveFrom(baseDir, `${rel.replace(/\/?$/, '')}/index.html`, res);
+    if (!err && stat.isDirectory()) return serveFrom(baseDir, `${rel.replace(/\/?$/, '')}/index.html`, res, prefix);
     if (err || !stat.isFile()) {
-      if (!path.extname(rel)) return serveFrom(baseDir, 'index.html', res);
+      if (!path.extname(rel)) return serveFrom(baseDir, 'index.html', res, prefix);
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(notFoundPage());
       return;
     }
     const ext = path.extname(full).toLowerCase();
+    if (ext === '.html' && prefix) {
+      // A built app usually references /assets/... from the origin root, which
+      // would 404 under /p/<slug>/. Point those at the project's own prefix.
+      let html = '';
+      try { html = fs.readFileSync(full, 'utf8'); } catch { html = ''; }
+      const fixed = html.replace(/(\s(?:src|href)=)(["'])\//g, '$1$2' + prefix + '/');
+      const buf = Buffer.from(fixed, 'utf8');
+      res.writeHead(200, { 'Content-Type': SERVE_MIME['.html'], 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+      res.end(buf);
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': SERVE_MIME[ext] || 'application/octet-stream',
       'Content-Length': stat.size,
@@ -2017,7 +2028,7 @@ module.exports = function createPlatform(opts) {
       const ok = await restoreUploadObject(store, dataDir, deploy);
       bus.append(deploy.id, ok ? 'restored this upload from storage after a restart' : 'could not restore this upload from storage: ' + String(globalThis.__uploadStoreError || 'no copy found'), ok ? 'sys' : 'err');
     }
-    serveFrom(base, target, res);
+    serveFrom(base, target, res, prefix);
   }
 
   return {
