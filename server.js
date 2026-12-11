@@ -37,10 +37,10 @@ function sign(value) {
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function setSession(res, data) {
+function sessionCookie(data) {
   const payload = b64url(JSON.stringify({ ...data, exp: Date.now() + SESSION_TTL_SECONDS * 1000 }));
   const token = `${payload}.${sign(payload)}`;
-  res.setHeader('Set-Cookie', cookie('marfa_session', token, SESSION_TTL_SECONDS));
+  return cookie('marfa_session', token, SESSION_TTL_SECONDS);
 }
 
 function getSession(req) {
@@ -196,8 +196,8 @@ async function finishAuth(req, res, providerName, query) {
       return html(res, 502, `<h1>Token exchange failed</h1><pre>${JSON.stringify(tokenJson).replace(/[<>&]/g, '')}</pre>`);
     }
     const profile = await p.profile(tokenJson.access_token, tokenJson.id_token);
-    setSession(res, { provider: providerName, ...profile });
-    redirect(res, '/app.html', [cookie('marfa_state', '', 0)]);
+    // Both cookies must go out in one Set-Cookie header list: a second setHeader would replace the first.
+    redirect(res, '/app.html', [sessionCookie({ provider: providerName, ...profile }), cookie('marfa_state', '', 0)]);
   } catch (err) {
     return html(res, 502, `<h1>Sign-in failed</h1><pre>${String(err.message).replace(/[<>&]/g, '')}</pre>`);
   }
