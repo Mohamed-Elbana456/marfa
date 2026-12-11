@@ -330,17 +330,37 @@ async function ghCommit(owner, repo, ref, token) {
   };
 }
 
+// Which package manager a repo asks for. A lockfile is the strongest signal; the
+// packageManager field counts too, because build tools read it and call that
+// manager themselves (turbo runs `pnpm run ...` even under npm).
+function detectPackageManager(dir, pkg) {
+  const declared = pkg && typeof pkg.packageManager === 'string'
+    ? String(pkg.packageManager).split('@')[0].trim().toLowerCase() : '';
+  const has = (file) => fs.existsSync(path.join(dir, file));
+  if (declared === 'pnpm' || has('pnpm-lock.yaml')) return 'pnpm';
+  if (declared === 'yarn' || has('yarn.lock')) return 'yarn';
+  return 'npm';
+}
+
 function pythonStartCmd(dir) {
   const reqPath = path.join(dir, 'requirements.txt');
   if (!fs.existsSync(reqPath)) return '';
   let req = '';
   try { req = fs.readFileSync(reqPath, 'utf8'); } catch { return ''; }
+  // When pip refuses a system install the packages land in .venv, so the start
+  // command has to run with that interpreter or it exits on a missing module.
+  const venvPy = path.join(dir, '.venv', 'bin', 'python');
+  const py = fs.existsSync(venvPy) ? '.venv/bin/python' : 'python3';
+  // pip --target is the last resort when neither a user install nor a venv works.
+  const prefix = fs.existsSync(path.join(dir, '.deps')) && !fs.existsSync(venvPy) ? 'PYTHONPATH=.deps ' : '';
+  if (fs.existsSync(path.join(dir, 'manage.py'))) return `${prefix}${py} manage.py runserver 0.0.0.0:$PORT --noreload`;
   const mod = fs.existsSync(path.join(dir, 'app.py')) ? 'app'
     : fs.existsSync(path.join(dir, 'main.py')) ? 'main'
     : fs.existsSync(path.join(dir, 'server.py')) ? 'server' : '';
   if (!mod) return '';
-  if (/gunicorn/i.test(req)) return `python3 -m gunicorn ${mod}:app -b 0.0.0.0:$PORT`;
-  if (/flask/i.test(req)) return `python3 -m flask --app ${mod} run --host 0.0.0.0 --port $PORT`;
+  if (/gunicorn/i.test(req)) return `${prefix}${py} -m gunicorn ${mod}:app -b 0.0.0.0:$PORT --workers 1 --timeout 60`;
+  if (/uvicorn|fastapi/i.test(req)) return `${prefix}${py} -m uvicorn ${mod}:app --host 0.0.0.0 --port $PORT`;
+  if (/flask/i.test(req)) return `${prefix}${py} -m flask --app ${mod} run --host 0.0.0.0 --port $PORT`;
   return '';
 }
 
@@ -756,9 +776,10 @@ class Engine {
         }
       }
       const scripts = (pkg && pkg.scripts) || {};
+      const packageManager = pkg ? detectPackageManager(dir, pkg) : 'npm';
       const hasBuild = Boolean(project.buildCmd || scripts.build);
-      const buildCmd = project.buildCmd || (scripts.build ? 'npm run build' : '');
-      const startCmd = project.startCmd
+      const buildCmd = project.buildCmd || (scripts.build ? `${packageManager} run build` : '');
+      let startCmd = project.startCmd
         || (scripts.start ? 'npm start' : '')
         || (pkg && pkg.main ? `node ${pkg.main}` : '')
         || (fs.existsSync(path.join(dir, 'server.js')) ? 'node server.js' : '')
@@ -773,8 +794,20 @@ class Engine {
       if (pkg) {
         deploy.status = 'building';
         this.store.save();
+        if (packageManager !== 'npm') {
+          // The image ships node and npm only. A repo that declares pnpm or yarn
+          // (and any build tool that shells out to it) dies with exit 127, so put
+          // the manager in the build directory and first on PATH for every child.
+          log(`this repo builds with ${packageManager}; installing it into the build so the build script can find it`, 'sys');
+          await this.exec(deploy, dir, `npm install --no-audit --no-fund --no-save --prefix .marfa-pm ${packageManager}@latest`, env, BUILD_TIMEOUT_MS);
+          env.PATH = `${path.join(dir, '.marfa-pm', 'node_modules', '.bin')}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
+        }
         const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
-        const install = lock ? 'npm ci --no-audit --no-fund --include=dev' : 'npm install --no-audit --no-fund --include=dev';
+        const install = packageManager === 'pnpm'
+          ? 'pnpm install --no-frozen-lockfile --reporter=append-only --dangerously-allow-all-builds --store-dir .pnpm-store'
+          : packageManager === 'yarn'
+            ? 'yarn install --production=false --non-interactive'
+            : (lock ? 'npm ci --no-audit --no-fund --include=dev' : 'npm install --no-audit --no-fund --include=dev');
         try {
           await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
         } catch (installErr) {
@@ -804,13 +837,34 @@ class Engine {
       } else if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
         deploy.status = 'building';
         this.store.save();
-        try {
-          await this.exec(deploy, dir, 'python3 -m pip install --user --break-system-packages -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
-        } catch (pipErr) {
-          this.log(deploy.id, 'pip refused a user install; trying a virtualenv', 'sys');
-          await this.exec(deploy, dir, 'python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
+        const installs = [
+          'python3 -m pip install --user --break-system-packages -q -r requirements.txt',
+          'python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt',
+          'python3 -m pip install -q --target .deps -r requirements.txt',
+        ];
+        let installed = false;
+        let lastError = null;
+        for (const [index, cmd] of installs.entries()) {
+          try {
+            await this.exec(deploy, dir, cmd, env, BUILD_TIMEOUT_MS);
+            installed = true;
+            if (index > 0) log('the packages landed somewhere the system python did not own; the start command below uses that copy', 'sys');
+            break;
+          } catch (err) {
+            lastError = err;
+            log(`pip attempt ${index + 1} failed (${String(err.message).slice(0, 120)}); trying the next way`, 'sys');
+          }
         }
+        if (!installed) throw lastError;
       }
+
+      // The venv or .deps directory only exists after the install, so choose the
+      // Python start command again now that we know where the packages landed.
+      if (!project.startCmd && (!startCmd || /^python3\b/.test(startCmd))) {
+        const pyStart = pythonStartCmd(dir);
+        if (pyStart) startCmd = pyStart;
+      }
+      deploy.startCmd = startCmd;
 
       // ----- pick the output directory -----
       let outDir = project.outDir || null;
