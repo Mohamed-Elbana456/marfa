@@ -593,6 +593,9 @@ function serveStatic(res, urlPath) {
 
 loadFileStore();
 
+// The deploy platform (projects, builds, live logs, env vars, rollbacks).
+const platform = require('./platform')({ rootDir: __dirname, getSession });
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE_URL);
   const p = url.pathname;
@@ -622,10 +625,17 @@ const server = http.createServer(async (req, res) => {
   if (p === '/auth/github/callback') return finishAuth(req, res, 'github', url.searchParams);
   if (p === '/auth/google/callback') return finishAuth(req, res, 'google', url.searchParams);
 
+  // Deploy platform: /p/<slug> and /d/<deploy> app traffic, /api/platform*, /deploy.html.
+  if (await platform.handle(req, res, url)) return;
+
   // Anything else is a static file. /app.html is protected.
   if (p === '/app.html' && !getSession(req)) return redirect(res, '/');
 
   return serveStatic(res, p);
+});
+
+process.on('SIGTERM', () => {
+  platform.stopAll().finally(() => process.exit(0));
 });
 
 server.listen(PORT, () => {
