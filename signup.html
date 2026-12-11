@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أنشئ حسابك — مرفأ</title>
+<meta name="description" content="أنشئ حسابك في مرفأ: كمّل بحساب GitHub أو Google، أو بالإيميل.">
+<meta name="theme-color" content="#0d0d0d">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0b'/%3E%3Cpath d='M18 34l14-13 14 13M18 47l14-13 14 13' stroke='%237e64fb' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0d0d;
+  --surface:#141414;
+  --surface-2:#1a1a1a;
+  --line:#272727;
+  --line-2:#4d4d4d;
+  --fg:#ffffff;
+  --fg-2:#e3e3e3;
+  --fg-3:#b3b3b3;
+  --fg-4:#8f8f8f;
+  --iris:#7e64fb;
+  --iris-2:#968dfa;
+  --iris-3:#6c35f5;
+  --iris-soft:rgba(126,100,251,.09);
+  --ff:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --fm:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,"Courier New",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;min-height:100vh;padding-top:56px;background:var(--bg);color:var(--fg-2);
+  font-family:var(--ff);font-size:16px;line-height:1.8;font-weight:400;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  display:flex;align-items:center;justify-content:center;
+  padding:clamp(16px,4vw,40px);
+}
+a{color:inherit;text-decoration:none}
+h1{margin:0;color:var(--fg);font-weight:600;letter-spacing:0}
+p{margin:0}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:absolute;inset-inline-start:-9999px;top:0;background:var(--fg);color:#0d0d0d;padding:10px 16px;border-radius:0 0 8px 8px;z-index:99;font-weight:600}
+.skip:focus{inset-inline-start:12px}
+:focus-visible{outline:2px solid #b3b1fa;outline-offset:3px;border-radius:6px}
+
+.card{
+  width:100%;max-width:420px;background:var(--surface);
+  border:1px solid var(--line);border-radius:14px;
+  padding:clamp(24px,6vw,34px) clamp(20px,5.5vw,30px);
+  box-shadow:0 30px 70px -46px rgba(0,0,0,.95),0 1px 0 rgba(255,255,255,.04) inset;
+}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;width:max-content;margin:0 auto}
+.brand .mark{width:34px;height:34px;flex:0 0 34px;border-radius:9px;background:linear-gradient(160deg,#1c1826,#111014);border:1px solid rgba(126,100,251,.28);display:grid;place-items:center}
+.brand .mark svg{width:20px;height:20px}
+.brand-name{display:block;font-size:1.02rem;font-weight:600;color:var(--fg);line-height:1.3}
+.brand-sub{display:block;font-family:var(--fm);font-size:.6rem;letter-spacing:.22em;color:var(--fg-4);line-height:1.4}
+
+h1{font-size:clamp(1.12rem,4.6vw,1.32rem);text-align:center;margin:20px 0 4px;line-height:1.5}
+.sub{text-align:center;font-size:.84rem;color:var(--fg-4);margin-bottom:20px}
+
+.providers{display:grid;gap:9px}
+.prov{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;height:46px;padding:0 14px;border-radius:9px;
+  background:rgba(255,255,255,.035);border:1px solid var(--line);
+  color:var(--fg);font-family:var(--ff);font-size:.9rem;font-weight:500;
+  cursor:pointer;transition:background .16s ease,border-color .16s ease;
+}
+.prov:hover{background:rgba(255,255,255,.07);border-color:var(--line-2)}
+.prov .ic{width:18px;height:18px;flex:0 0 18px;color:#fff;display:block}
+
+.notice{
+  margin-top:11px;padding:11px 13px;border-radius:9px;
+  border:1px solid rgba(126,100,251,.28);background:var(--iris-soft);
+  font-size:.79rem;line-height:1.75;color:#cdcefb;
+}
+.notice p+p{margin-top:2px}
+.notice-a{display:flex;justify-content:flex-start;margin-top:8px}
+.ok{
+  font-family:var(--ff);font-size:.76rem;font-weight:500;color:#cdcefb;
+  background:rgba(126,100,251,.16);border:1px solid rgba(126,100,251,.4);
+  border-radius:6px;padding:3px 14px;line-height:1.8;cursor:pointer;
+}
+.ok:hover{background:rgba(126,100,251,.26)}
+
+.or{display:flex;align-items:center;gap:10px;margin:16px 0}
+.or i{flex:1 1 auto;height:1px;background:var(--line)}
+.or em{font-style:normal;font-size:.72rem;color:var(--fg-4)}
+
+.email{display:grid;gap:9px}
+.email input{
+  width:100%;height:46px;padding:0 13px;border-radius:9px;
+  background:rgba(0,0,0,.38);border:1px solid var(--line);
+  color:var(--fg);font-family:var(--ff);font-size:.9rem;
+}
+.email input::placeholder{color:var(--fg-4)}
+.email input:focus{border-color:var(--iris);outline:none}
+.email input:focus-visible{outline:2px solid #b3b1fa;outline-offset:2px}
+.primary{
+  width:100%;height:46px;border-radius:9px;border:1px solid var(--iris-3);
+  background:var(--iris-3);color:#fff;font-family:var(--ff);font-size:.9rem;font-weight:600;
+  cursor:pointer;transition:background .16s ease;
+}
+.primary:hover{background:#5f2ce0}
+
+.terms{margin-top:16px;font-size:.72rem;line-height:1.75;color:var(--fg-4);text-align:center}
+.alt{margin-top:16px;padding-top:15px;border-top:1px solid var(--line);font-size:.82rem;color:var(--fg-3);text-align:center}
+.alt a{color:var(--iris-2);font-weight:500}
+.alt a:hover{text-decoration:underline}
+
+.topbar{position:fixed;inset-block-start:0;inset-inline:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(16px,4vw,32px);z-index:5}
+.top-brand{display:inline-flex;align-items:center;gap:8px;font-size:.86rem;color:var(--fg-3);font-weight:500}
+.top-brand:hover{color:var(--fg)}
+.top-brand svg{width:16px;height:16px}
+.lang-sw{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:rgba(255,255,255,.03)}
+.lang-sw button{font-family:var(--ff);font-size:.72rem;font-weight:500;color:var(--fg-4);background:none;border:0;padding:5px 9px;line-height:1.5;cursor:pointer}
+.lang-sw button.on{background:var(--iris-sel);color:#fff}
+.lang-sw button:hover{color:#fff}
+html[lang="en"]{--ff:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+</style>
+</head>
+<body data-page="signup">
+<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+<div class="topbar">
+  <a class="top-brand" href="index.html">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M18 34l14-13 14 13M18 47l14-13 14 13" stroke="#968dfa" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>مرفأ</span>
+  </a>
+  <div class="lang-sw" role="group" aria-label="اللغة">
+    <button type="button" data-lang="ar" class="on" aria-pressed="true">عربي</button>
+    <button type="button" data-lang="en" aria-pressed="false">EN</button>
+  </div>
+</div>
+<main id="main">
+  <div class="card">
+    <a class="brand" href="index.html" aria-label="مرفأ — الصفحة الرئيسية">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M18 34l14-13 14 13" stroke="url(#g1)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 47l14-13 14 13" stroke="url(#g1)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/><defs><linearGradient id="g1" x1="18" y1="21" x2="46" y2="47" gradientUnits="userSpaceOnUse"><stop stop-color="#d9d4ff"/><stop offset="1" stop-color="#7e64fb"/></linearGradient></defs></svg>
+      </span>
+      <span>
+        <span class="brand-name">مرفأ</span>
+        <span class="brand-sub">MARFA</span>
+      </span>
+    </a>
+
+    <h1>أنشئ حسابك في MARFA</h1>
+    <p class="sub">حساب واحد لكل المشاريع.</p>
+
+    <div class="providers">
+      <button type="button" class="prov" data-open-notice>
+        <span>متابعة عبر GitHub</span>
+        <svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.5 2 2 6.6 2 12.2c0 4.5 2.9 8.3 6.8 9.7.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.3 9.3 0 015 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.2 10.2 0 0022 12.2C22 6.6 17.5 2 12 2z"/></svg>
+      </button>
+      <button type="button" class="prov" data-open-notice>
+        <span>متابعة عبر Google</span>
+        <svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 01-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4z"/><path d="M12 22c2.7 0 4.9-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.7-5.6-4.1H3.1v2.6A10 10 0 0012 22z"/><path d="M6.4 14a6 6 0 010-3.9V7.5H3.1a10 10 0 000 9l3.3-2.5z"/><path d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 003.1 7.5l3.3 2.6C7.2 7.6 9.4 5.9 12 5.9z"/></svg>
+      </button>
+    </div>
+
+    <div class="notice" id="notice" role="status" aria-live="polite" hidden>
+      <p>تسجيل الدخول الحقيقي محتاج سيرفر.</p>
+      <p>ينفع تستضيفه مجانًا على Render، وساعتها GitHub وGoogle يشتغلوا فعلاً.</p>
+      <div class="notice-a"><button type="button" class="ok" id="notice-ok">تمام</button></div>
+    </div>
+
+    <div class="or" aria-hidden="true"><i></i><em>أو</em><i></i></div>
+
+    <form class="email" id="email-form" novalidate>
+      <label class="sr" for="mail">البريد الإلكتروني</label>
+      <input id="mail" type="email" name="email" placeholder="البريد الإلكتروني" autocomplete="email" inputmode="email" required>
+      <button type="submit" class="primary">متابعة بالبريد</button>
+    </form>
+
+    <p class="terms">بالمتابعة أنت موافق على شروط الاستخدام وسياسة الخصوصية.</p>
+    <p class="alt">لديك حساب بالفعل؟ <a href="index.html">تسجيل الدخول</a></p>
+  </div>
+</main>
+<script src="app.js" defer></script>
+</body>
+</html>
