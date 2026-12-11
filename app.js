@@ -427,7 +427,7 @@ function runVerify(row,btn){
   var id=row.getAttribute("data-row");
   var old=row.querySelector(".vres");
   if(old) old.remove();
-  var val=(state.values&&state.values[id])||row.getAttribute("data-val")||"";
+  var val=row.getAttribute("data-check")||(state.values&&state.values[id])||row.getAttribute("data-val")||"";
   btn.disabled=true;
   btn.textContent=tt("جاري الفحص…");
   var res=document.createElement("div");
