@@ -1564,6 +1564,12 @@ module.exports = function createPlatform(opts) {
           clean.push({ path: rel, content: entry.content });
         }
         if (!clean.length) { json(res, 400, { error: 'no usable files in that upload' }); return true; }
+        const heads = new Set(clean.map((f) => f.path.split('/')[0]));
+        const nested = clean.every((f) => f.path.indexOf('/') > 0);
+        if (nested && heads.size === 1) {
+          const head = clean[0].path.split('/')[0];
+          for (const file of clean) file.path = file.path.slice(head.length + 1);
+        }
         if (!clean.some((f) => /^index\.html?$/i.test(f.path))) { json(res, 400, { error: 'the site needs an index.html at the top level' }); return true; }
 
         const deployId = rid('d');
