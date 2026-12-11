@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>مرفأ — استضافة للتطبيقات من غير كارت</title>
 <meta name="description" content="مرفأ منصّة استضافة: اربط ريبو GitHub، وكل push بيتبني في حاوية ويطلع لايف بـ HTTPS أوتوماتيك. بايثون، Node، PHP، Postgres — من غير بيانات دفع في الأول.">
-<meta name="theme-color" content="#0a0a0b">
+<meta name="theme-color" content="#0d0d0d">
 <meta property="og:type" content="website">
 <meta property="og:title" content="مرفأ — استضافة للتطبيقات من غير كارت">
 <meta property="og:description" content="اربط GitHub، وكل push بيطلع لايف بـ HTTPS. بايثون، Node، PHP، Postgres — أي حاجة بتشتغل في حاوية.">
@@ -16,21 +16,23 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#0a0a0b;
-  --bg-2:#0c0d0f;
-  --surface:#111214;
-  --surface-2:#15161a;
-  --line:rgba(255,255,255,.085);
-  --line-2:rgba(255,255,255,.16);
-  --fg:#f5f5f6;
-  --fg-2:#b9bbc2;
-  --fg-3:#82848c;
-  --fg-4:#5f6169;
+  --bg:#0d0d0d;
+  --bg-2:#141414;
+  --surface:#141414;
+  --surface-2:#1a1a1a;
+  --line:#272727;
+  --line-2:#4d4d4d;
+  --fg:#ffffff;
+  --fg-2:#e3e3e3;
+  --fg-3:#b3b3b3;
+  --fg-4:#8f8f8f;
   --iris:#7e64fb;
   --iris-2:#968dfa;
+  --iris-3:#6c35f5;
+  --iris-sel:#2e1964;
   --violet:#8a05ff;
-  --iris-soft:rgba(126,100,251,.12);
-  --green:#3ecf8e;
+  --iris-soft:rgba(126,100,251,.14);
+  --green:#45c98f;
   --amber:#e3b341;
   --r:10px;
   --pad:clamp(18px,5vw,32px);
@@ -55,13 +57,13 @@ code,.mono{font-family:var(--fm);font-feature-settings:"liga" 0}
 .wrap{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--pad)}
 .ltr{direction:ltr;unicode-bidi:isolate;display:inline-block}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.grad{background:linear-gradient(96deg,#c9c3ff,#968dfa 38%,#7e64fb 72%,#8a05ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.grad{background:linear-gradient(96deg,#cdcefb,#968dfa 38%,#7e64fb 72%,#8a05ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .kicker{font-family:var(--fm);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-4);margin-bottom:14px}
 
 /* ---------- focus + skip ---------- */
-.skip{position:absolute;inset-inline-start:-9999px;top:0;background:var(--fg);color:#0a0a0b;padding:10px 16px;border-radius:0 0 8px 8px;z-index:99;font-weight:600}
+.skip{position:absolute;inset-inline-start:-9999px;top:0;background:var(--fg);color:#0d0d0d;padding:10px 16px;border-radius:0 0 8px 8px;z-index:99;font-weight:600}
 .skip:focus{inset-inline-start:12px}
-:focus-visible{outline:2px solid var(--iris-2);outline-offset:3px;border-radius:6px}
+:focus-visible{outline:2px solid #b3b1fa;outline-offset:3px;border-radius:6px}
 
 /* ---------- buttons ---------- */
 .btn{
@@ -71,16 +73,16 @@ code,.mono{font-family:var(--fm);font-feature-settings:"liga" 0}
   cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease,color .16s ease;
   white-space:nowrap;
 }
-.btn-primary{background:var(--fg);color:#0a0a0b;border-color:var(--fg)}
-.btn-primary:hover{background:#fff;transform:translateY(-1px)}
+.btn-primary{background:var(--iris-3);color:#fff;border-color:var(--iris-3)}
+.btn-primary:hover{background:#581ccb;border-color:#581ccb;transform:translateY(-1px)}
 .btn-ghost{background:transparent;color:var(--fg);border-color:var(--line-2)}
-.btn-ghost:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.26)}
+.btn-ghost:hover{background:#ffffff0f;border-color:var(--fg-3)}
 .btn-accent{background:linear-gradient(180deg,#8b74ff,#6c35f5);color:#fff;border-color:rgba(255,255,255,.14);box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 8px 24px -12px rgba(126,100,251,.9)}
 .btn-accent:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .btn-sm{height:34px;padding:0 13px;font-size:.85rem;border-radius:7px}
 
 /* ---------- header ---------- */
-header{position:sticky;top:0;z-index:50;background:rgba(10,10,11,.76);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:50;background:rgba(13,13,13,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:clamp(14px,3vw,32px);height:62px}
 .brand{display:flex;align-items:center;gap:10px;flex:0 0 auto}
 .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(160deg,#2a2352,#121016);border:1px solid rgba(126,100,251,.4);display:grid;place-items:center;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 6px 18px -10px rgba(126,100,251,.8)}
@@ -113,8 +115,8 @@ nav.links a:hover{color:var(--fg)}
 .shot{margin-top:clamp(32px,4.6vw,54px)}
 .soon{
   display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;
-  border:1px solid var(--line-2);background:rgba(255,255,255,.025);
-  font-size:.74rem;color:var(--fg-3);font-weight:500;line-height:1;
+  border:1px solid rgba(126,100,251,.38);background:rgba(126,100,251,.12);
+  font-size:.74rem;color:#cdcefb;font-weight:500;line-height:1;
 }
 h1{font-size:clamp(2rem,5.6vw,3.5rem);line-height:1.22;margin-top:18px;font-weight:600;text-wrap:balance}
 h1 .dim{color:var(--fg-3);display:block}
@@ -139,16 +141,16 @@ h1 .dim{color:var(--fg-3);display:block}
 }
 .win{
   position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;
-  background:linear-gradient(180deg,#101115,#0b0c0e);
+  background:linear-gradient(180deg,#171717,#111111);
   box-shadow:0 30px 70px -40px rgba(0,0,0,.95),0 0 0 1px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.04) inset;
 }
-.win-top{display:flex;align-items:center;justify-content:space-between;gap:10px;height:42px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.015)}
+.win-top{display:flex;align-items:center;justify-content:space-between;gap:10px;height:42px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.03)}
 .win-crumb{display:flex;align-items:center;gap:7px;font-family:var(--fm);font-size:.72rem;color:var(--fg-3);direction:ltr}
 .win-crumb .repo{color:var(--fg-2)}
 .win-crumb .sep{color:var(--fg-4)}
 .win-top-r{display:flex;align-items:center;gap:8px}
-.tag-live{display:inline-flex;align-items:center;gap:5px;font-family:var(--fm);font-size:.66rem;color:#8ee8bd;background:rgba(62,207,142,.1);border:1px solid rgba(62,207,142,.25);border-radius:999px;padding:2px 8px;direction:ltr}
-.tag-live i{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px rgba(62,207,142,.9)}
+.tag-live{display:inline-flex;align-items:center;gap:5px;font-family:var(--fm);font-size:.66rem;color:#8fe6bb;background:rgba(69,201,143,.12);border:1px solid rgba(69,201,143,.3);border-radius:999px;padding:2px 8px;direction:ltr}
+.tag-live i{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px rgba(69,201,143,.9)}
 .avatar{width:20px;height:20px;border-radius:50%;background:linear-gradient(160deg,#3a2f66,#1a1622);border:1px solid rgba(126,100,251,.35);display:grid;place-items:center;font-size:.6rem;color:#cfc9ff;font-weight:600}
 .win-body{display:flex;align-items:stretch}
 .win-side{display:none}
@@ -157,14 +159,14 @@ h1 .dim{color:var(--fg-3);display:block}
 }
 .side-item{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:6px;font-size:.74rem;color:var(--fg-4);line-height:1.4}
 .side-item svg{width:13px;height:13px;flex:0 0 13px;opacity:.85}
-.side-item.on{background:rgba(126,100,251,.12);color:#d7d2ff;box-shadow:inset 0 0 0 1px rgba(126,100,251,.2)}
+.side-item.on{background:var(--iris-sel);color:#fff;box-shadow:inset 0 0 0 1px rgba(126,100,251,.45)}
 .win-main{flex:1 1 auto;min-width:0;padding:12px}
 .win-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .win-h h3{font-size:.85rem;font-weight:600;color:var(--fg)}
 .win-h .count{font-family:var(--fm);font-size:.66rem;color:var(--fg-4);margin-inline-start:6px}
-.win-btn{font-size:.7rem;font-weight:500;color:#d7d2ff;background:rgba(126,100,251,.14);border:1px solid rgba(126,100,251,.28);border-radius:6px;padding:3px 8px;line-height:1.5}
+.win-btn{font-size:.7rem;font-weight:500;color:#cdcefb;background:rgba(126,100,251,.18);border:1px solid rgba(126,100,251,.4);border-radius:6px;padding:3px 8px;line-height:1.5}
 
-.svc{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:rgba(255,255,255,.012)}
+.svc{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:rgba(255,255,255,.03)}
 .svc-head,.svc-row{display:grid;grid-template-columns:1.25fr .82fr .72fr;align-items:center;gap:6px;padding:7px 9px;font-size:.72rem}
 @media (min-width:520px){.svc-head,.svc-row{grid-template-columns:1.2fr .85fr .7fr .85fr}}
 @media (min-width:980px){.svc-head,.svc-row{font-size:.78rem;padding:9px 12px}}
@@ -175,7 +177,7 @@ h1 .dim{color:var(--fg-3);display:block}
 .svc-name i{width:12px;height:12px;border-radius:3px;background:rgba(126,100,251,.18);border:1px solid rgba(126,100,251,.3);flex:0 0 12px}
 .st{display:inline-flex;align-items:center;gap:5px;font-size:.7rem}
 .st .d{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
-.st.live{color:#8ee8bd}.st.live .d{background:var(--green);box-shadow:0 0 6px rgba(62,207,142,.8)}
+.st.live{color:#8fe6bb}.st.live .d{background:var(--green);box-shadow:0 0 6px rgba(69,201,143,.8)}
 .st.building{color:#f0d193}.st.building .d{background:var(--amber);box-shadow:0 0 6px rgba(227,179,65,.8)}
 .svc-region,.svc-when{font-family:var(--fm);font-size:.7rem;color:var(--fg-4)}
 .svc-region{direction:ltr;text-align:start}
@@ -186,16 +188,16 @@ h1 .dim{color:var(--fg-3);display:block}
 .tiles{display:grid;gap:8px;margin-top:10px}
 @media (min-width:640px){.tiles{grid-template-columns:1fr 1fr}}
 @media (min-width:980px){.tiles{grid-template-columns:1fr 1fr 1fr}}
-.tile{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:rgba(255,255,255,.012);min-width:0}
+.tile{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:rgba(255,255,255,.03);min-width:0}
 .tile-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.7rem;color:var(--fg-3);margin-bottom:7px}
 .tile-c{font-family:var(--fm);font-size:.6rem;color:var(--fg-4);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .kv{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;min-width:0}
 .kv code{font-size:.66rem;color:var(--fg-2);direction:ltr;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kv .mask{font-family:var(--fm);font-size:.62rem;color:var(--fg-4);letter-spacing:.05em}
 .kv .k{font-family:var(--fm);font-size:.6rem;color:var(--fg-4);text-transform:uppercase;letter-spacing:.06em}
-.kv code.cmd{font-size:.62rem;color:#cfc9ff;background:rgba(126,100,251,.09);border:1px solid rgba(126,100,251,.16);border-radius:4px;padding:1px 5px;max-width:100%}
+.kv code.cmd{font-size:.62rem;color:#cdcefb;background:rgba(126,100,251,.09);border:1px solid rgba(126,100,251,.16);border-radius:4px;padding:1px 5px;max-width:100%}
 .tile-f{font-size:.64rem;color:var(--fg-4);margin-top:6px;line-height:1.6}
-.ok-pill{display:inline-flex;align-items:center;gap:4px;font-family:var(--fm);font-size:.6rem;color:#8ee8bd;background:rgba(62,207,142,.1);border:1px solid rgba(62,207,142,.22);border-radius:4px;padding:1px 5px;direction:ltr}
+.ok-pill{display:inline-flex;align-items:center;gap:4px;font-family:var(--fm);font-size:.6rem;color:#8fe6bb;background:rgba(69,201,143,.12);border:1px solid rgba(69,201,143,.28);border-radius:4px;padding:1px 5px;direction:ltr}
 .ok-pill svg{width:9px;height:9px}
 
 .log{margin-top:8px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.28);padding:8px 10px}
@@ -203,7 +205,7 @@ h1 .dim{color:var(--fg-3);display:block}
 .log-h .t{font-family:var(--fm);font-size:.62rem;color:var(--fg-4);direction:ltr}
 .log-lines{display:grid;gap:2px;font-family:var(--fm);font-size:.66rem;line-height:1.7;direction:ltr;text-align:left;color:var(--fg-3)}
 .log-lines b{color:var(--green);font-weight:500}
-.log-lines .cur{color:#cfc9ff}
+.log-lines .cur{color:#cdcefb}
 .log-lines .cur b{color:var(--iris-2)}
 
 /* ---------- sections ---------- */
@@ -218,8 +220,8 @@ h1 .dim{color:var(--fg-3);display:block}
 .cards{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 @media (min-width:720px){.cards{grid-template-columns:1fr 1fr}}
 @media (min-width:1000px){.cards{grid-template-columns:1fr 1fr 1fr}}
-.card{background:var(--bg);padding:clamp(20px,3vw,28px);transition:background .18s ease}
-.card:hover{background:var(--surface)}
+.card{background:var(--surface);padding:clamp(20px,3vw,28px);transition:background .18s ease}
+.card:hover{background:#191919}
 .ic{width:32px;height:32px;border-radius:8px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);display:grid;place-items:center;color:var(--iris-2);margin-bottom:14px}
 .ic svg{width:16px;height:16px}
 .card h3{font-size:1rem;margin-bottom:8px;line-height:1.5}
@@ -228,7 +230,7 @@ h1 .dim{color:var(--fg-3);display:block}
 /* steps */
 .steps{display:grid;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 @media (min-width:860px){.steps{grid-template-columns:repeat(3,1fr)}}
-.step{padding:clamp(20px,3vw,28px);border-bottom:1px solid var(--line);background:var(--bg)}
+.step{padding:clamp(20px,3vw,28px);border-bottom:1px solid var(--line);background:var(--surface)}
 .step:last-child{border-bottom:0}
 @media (min-width:860px){.step{border-bottom:0;border-inline-end:1px solid var(--line)}.step:last-child{border-inline-end:0}}
 .step-n{font-family:var(--fm);font-size:.72rem;color:var(--iris-2);letter-spacing:.1em;display:block;margin-bottom:14px}
@@ -264,7 +266,7 @@ table.cmp .yes svg{width:13px;height:13px;color:var(--green);flex:0 0 13px}
 .cmp-foot{margin-top:14px;font-size:.8rem;line-height:1.8;color:var(--fg-4)}
 
 /* cta */
-.cta{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;padding:clamp(28px,5vw,56px);text-align:center;background:linear-gradient(180deg,#101116,#0b0c0e)}
+.cta{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;padding:clamp(28px,5vw,56px);text-align:center;background:linear-gradient(180deg,#171717,#111111)}
 .cta::before{content:"";position:absolute;inset-inline:0;top:-120px;height:300px;background:radial-gradient(50% 60% at 50% 50%,rgba(126,100,251,.22),transparent 70%);pointer-events:none}
 .cta > *{position:relative}
 .cta h2{font-size:clamp(1.45rem,3.8vw,2.1rem);line-height:1.35}
@@ -281,17 +283,61 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
 .foot-note{width:100%;font-size:.78rem;color:var(--fg-4);line-height:1.8;margin:0;padding-top:14px;border-top:1px solid var(--line)}
 
 
+/* ---------- dashboard panel: workspace pane + service view ---------- */
+.win-search{display:none;direction:ltr}
+@media (min-width:760px){
+  .win-search{display:inline-flex;align-items:center;gap:6px;font-size:.66rem;color:var(--fg-4);border:1px solid var(--line);border-radius:6px;padding:2px 7px;line-height:1.7}
+  .win-search svg{width:11px;height:11px;opacity:.8}
+  .win-search .kbd{font-family:var(--fm);font-size:.56rem;color:var(--fg-4);border:1px solid var(--line);border-radius:3px;padding:0 3px;line-height:1.5}
+}
+.side-ws{display:flex;align-items:center;gap:6px;padding:2px 8px 8px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+.side-ws .ws-mark{width:14px;height:14px;border-radius:4px;background:linear-gradient(160deg,#3a2f66,#1a1622);border:1px solid rgba(126,100,251,.35);display:grid;place-items:center;font-size:.5rem;color:#cfc9ff;flex:0 0 14px}
+.side-ws .ws-name{font-size:.7rem;color:var(--fg-2);flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-ws .chev{width:10px;height:10px;color:var(--fg-4);flex:0 0 10px}
+.side-label{font-family:var(--fm);font-size:.54rem;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-4);padding:9px 8px 4px}
+.svc-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.svc-id{display:flex;align-items:center;gap:7px;min-width:0}
+.svc-id .svc-n{font-family:var(--fm);font-size:.86rem;color:var(--fg);direction:ltr}
+.svc-url{font-family:var(--fm);font-size:.62rem;color:var(--fg-4);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);margin:0 0 10px}
+.tabs::-webkit-scrollbar{display:none}
+.tab{font-size:.68rem;color:var(--fg-4);padding:5px 8px;white-space:nowrap;border-bottom:1.5px solid transparent;line-height:1.6}
+.tab.on{color:#cdcefb;border-bottom-color:var(--iris-2)}
+.deps{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:rgba(255,255,255,.03)}
+.dep{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid rgba(255,255,255,.045);font-size:.7rem}
+.dep:last-child{border-bottom:0}
+.dep-t{display:flex;align-items:center;gap:6px;min-width:0}
+.dep-t .ok{color:var(--green);font-size:.72rem;line-height:1}
+.dep-msg{color:var(--fg-2);font-size:.7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dep-meta{display:none;font-family:var(--fm);font-size:.6rem;color:var(--fg-4);direction:ltr;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dep-meta code{color:var(--fg-3)}
+.dep-tr{display:none;font-family:var(--fm);font-size:.58rem;color:var(--fg-4);white-space:nowrap}
+.dep-du{font-family:var(--fm);font-size:.6rem;color:var(--fg-3);direction:ltr}
+.dep-act{font-family:var(--fm);font-size:.58rem;color:#8fe6bb;direction:ltr;white-space:nowrap}
+@media (min-width:560px){
+  .dep{grid-template-columns:1fr auto auto auto}
+  .dep-meta{display:inline}
+  .dep-tr{display:inline}
+}
+.set-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+.set-hd .set-t{font-size:.8rem;color:var(--fg);font-weight:600}
+.set-hd .set-s{font-family:var(--fm);font-size:.56rem;color:var(--fg-4);direction:ltr}
+.tiles.tiles-2{grid-template-columns:1fr}
+@media (min-width:560px){.tiles.tiles-2{grid-template-columns:1fr 1fr}}
+@media (min-width:980px){.tiles.tiles-2{grid-template-columns:1fr 1fr}}
+.tile.wide{grid-column:1/-1}
+
 /* small product windows beside the dashboard */
 .shot-pair{display:grid;gap:12px;margin-top:12px}
 @media (min-width:780px){.shot-pair{grid-template-columns:1fr 1fr}}
-.mini{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#101115,#0b0c0e);overflow:hidden;box-shadow:0 20px 50px -34px rgba(0,0,0,.9)}
-.mini-top{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.015)}
+.mini{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#171717,#111111);overflow:hidden;box-shadow:0 20px 50px -34px rgba(0,0,0,.9)}
+.mini-top{display:flex;align-items:center;justify-content:space-between;gap:8px;height:36px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.03)}
 .mini-t{font-size:.76rem;color:var(--fg-2);font-weight:500}
 .mini-tag{font-family:var(--fm);font-size:.62rem;color:var(--fg-4);direction:ltr}
 .mini-body{padding:12px}
 .oauth{display:flex;align-items:center;justify-content:center;gap:8px;height:34px;border-radius:7px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);font-size:.78rem;color:var(--fg);font-weight:500;margin-bottom:7px}
 .oauth svg{width:14px;height:14px;flex:0 0 14px}
-.oauth.primary{background:var(--fg);color:#0a0a0b;border-color:var(--fg);margin:8px 0 0}
+.oauth.primary{background:var(--iris-3);color:#fff;border-color:var(--iris-3);margin:8px 0 0}
 .or{display:flex;align-items:center;gap:8px;margin:9px 0}
 .or i{flex:1 1 auto;height:1px;background:var(--line)}
 .or em{font-style:normal;font-size:.66rem;color:var(--fg-4)}
@@ -307,7 +353,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
 /* split section: copy + bordered rows */
 .split{display:grid;gap:clamp(24px,4vw,44px)}
 @media (min-width:900px){.split{grid-template-columns:.92fr 1.08fr;align-items:start}}
-.rows{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.rows{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
 .row{display:flex;gap:14px;padding:clamp(15px,2.2vw,20px);border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .row-n{font-family:var(--fm);font-size:.66rem;color:var(--iris-2);padding-top:4px;flex:0 0 auto;letter-spacing:.08em}
@@ -317,7 +363,7 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
 /* integrations groups */
 .groups{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 @media (min-width:720px){.groups{grid-template-columns:1fr 1fr}}
-.grp{background:var(--bg);padding:clamp(18px,2.6vw,24px)}
+.grp{background:var(--surface);padding:clamp(18px,2.6vw,24px)}
 .grp-h{display:flex;align-items:center;gap:8px;margin-bottom:14px}
 .grp-h .ic{width:26px;height:26px;margin:0;border-radius:7px}
 .grp-h .ic svg{width:14px;height:14px}
@@ -377,82 +423,107 @@ footer{border-top:1px solid var(--line);padding-block:clamp(28px,4vw,44px)}
         <div class="cmdline" aria-label="مثال: أمر النشر"><b>$</b> git push origin main <span class="arrow">→</span> deploy</div>
       </div>
 
-      <div class="shot" role="img" aria-label="شاشات من مرفأ: لوحة تحكم بالخدمات وحالتها ومتغيّرات البيئة وأمر البناء والدومين مع HTTPS وسجل آخر نشر، وشاشة تسجيل دخول بـ GitHub أو Google أو الإيميل، وشاشة أعضاء الفريق وأدوارهم">
+      <div class="shot" role="img" aria-label="لوحة تحكم مرفأ: قائمة جانبية فيها المشاريع وقواعد البيانات ومجموعات البيئة، وقسم مساحة العمل فيه الفوترة والإعدادات، وصفحة خدمة فيها حالتها ودومينها وتبويبات النشر والأحداث واللوجز والمتغيّرات والإعدادات والحوسبة، وقائمة آخر عمليات النشر بمدة كل واحدة وسببها وسجل النشر، وكروت إعدادات الخدمة: أوامر البناء، النشر، الدومين والفحص، الحوسبة، والمتغيّرات.">
         <div class="win">
           <div class="win-top">
-            <div class="win-crumb"><span class="repo">acme</span><span class="sep">/</span><span>production</span></div>
+            <div class="win-crumb"><span class="repo">acme</span><span class="sep">/</span><span>production</span><span class="sep">/</span><span>api</span></div>
             <div class="win-top-r">
-              <span class="tag-live"><i aria-hidden="true"></i>live</span>
+              <span class="win-search" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><span>Search</span><span class="kbd">&#8984;K</span></span>
+              <span class="win-btn"><span class="ltr">+ New</span></span>
               <span class="avatar" aria-hidden="true">م</span>
             </div>
           </div>
           <div class="win-body">
             <nav class="win-side" aria-hidden="true">
-              <span class="side-item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> الخدمات</span>
+              <div class="side-ws"><span class="ws-mark">a</span><span class="ws-name">acme</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></div>
+              <span class="side-item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> المشاريع</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg> قواعد البيانات</span>
-              <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h16M4 17h10"/></svg> المتغيّرات</span>
-              <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> اللوجز</span>
+              <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg> مجموعات البيئة</span>
+              <span class="side-label">workspace</span>
+              <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/></svg> الفوترة</span>
               <span class="side-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg> الإعدادات</span>
             </nav>
             <div class="win-main">
+              <div class="svc-hd">
+                <div class="svc-id"><span class="svc-n">api</span><span class="tag-live"><i aria-hidden="true"></i>live</span></div>
+                <span class="svc-url">api.onmarfa.app</span>
+              </div>
+              <div class="tabs" aria-hidden="true">
+                <span class="tab on">النشر</span>
+                <span class="tab">الأحداث</span>
+                <span class="tab">اللوجز</span>
+                <span class="tab">المتغيّرات</span>
+                <span class="tab">الإعدادات</span>
+                <span class="tab">الحوسبة</span>
+              </div>
               <div class="win-h">
-                <h3>الخدمات <span class="count">4</span></h3>
-                <span class="win-btn">+ خدمة</span>
+                <h3>النشر <span class="count">19</span></h3>
+                <span class="win-btn"><span class="ltr">Manual Deploy &#9662;</span></span>
               </div>
-              <div class="svc">
-                <div class="svc-head"><span>الخدمة</span><span>الحالة</span><span class="svc-region hide-xs">المنطقة</span><span class="svc-when">آخر نشر</span></div>
-                <div class="svc-row">
-                  <span class="svc-name"><i aria-hidden="true"></i>api</span>
-                  <span class="st live"><span class="d" aria-hidden="true"></span>Live</span>
-                  <span class="svc-region hide-xs">fra1</span>
-                  <span class="svc-when">قبل دقيقتين</span>
+              <div class="deps">
+                <div class="dep">
+                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">fix broken button</span><span class="dep-meta"><code>7eb0b8e</code> &#183; deployed 12m ago</span></span>
+                  <span class="dep-tr">Auto-Deploy</span>
+                  <span class="dep-du">31.0s</span>
+                  <span class="dep-act">current</span>
                 </div>
-                <div class="svc-row">
-                  <span class="svc-name"><i aria-hidden="true"></i>web</span>
-                  <span class="st live"><span class="d" aria-hidden="true"></span>Live</span>
-                  <span class="svc-region hide-xs">fra1</span>
-                  <span class="svc-when">قبل ١٢ دقيقة</span>
+                <div class="dep">
+                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">add favicon</span><span class="dep-meta"><code>d5980dc</code> &#183; deployed 2h ago</span></span>
+                  <span class="dep-tr">Auto-Deploy</span>
+                  <span class="dep-du">34.4s</span>
+                  <span class="dep-act">Rollback</span>
                 </div>
-                <div class="svc-row">
-                  <span class="svc-name"><i aria-hidden="true"></i>worker</span>
-                  <span class="st building"><span class="d" aria-hidden="true"></span>Building</span>
-                  <span class="svc-region hide-xs">fra1</span>
-                  <span class="svc-when">دلوقتي</span>
-                </div>
-                <div class="svc-row">
-                  <span class="svc-name"><i aria-hidden="true"></i>postgres</span>
-                  <span class="st live"><span class="d" aria-hidden="true"></span>Live</span>
-                  <span class="svc-region hide-xs">internal</span>
-                  <span class="svc-when">قبل ٣ أيام</span>
-                </div>
-              </div>
-              <div class="tiles">
-                <div class="tile">
-                  <div class="tile-h"><span>متغيّرات البيئة</span><span class="tile-c">3</span></div>
-                  <div class="kv"><code>DATABASE_URL</code><span class="mask">••••••••</span></div>
-                  <div class="kv"><code>JWT_SECRET</code><span class="mask">••••••••</span></div>
-                  <div class="kv"><code>SMTP_PASS</code><span class="mask">••••••••</span></div>
-                  <div class="tile-f">مشفّرة، ومش في الكود.</div>
-                </div>
-                <div class="tile">
-                  <div class="tile-h"><span>البناء</span><span class="tile-c">node</span></div>
-                  <div class="kv"><span class="k">build</span><code class="cmd">npm ci &amp;&amp; npm run build</code></div>
-                  <div class="kv"><span class="k">start</span><code class="cmd">node server.js</code></div>
-                  <div class="tile-f">أو أي صورة Docker جاهزة.</div>
-                </div>
-                <div class="tile">
-                  <div class="tile-h"><span>الدومين</span></div>
-                  <div class="kv"><code>app.example.com</code><span class="ok-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>HTTPS</span></div>
-                  <div class="tile-f">الشهادة شغّالة وبتتجدد لوحدها.</div>
+                <div class="dep">
+                  <span class="dep-t"><b class="ok">&#10003;</b><span class="dep-msg">welcome page</span><span class="dep-meta"><code>b0d8526</code> &#183; deployed 1d ago</span></span>
+                  <span class="dep-tr">Auto-Deploy</span>
+                  <span class="dep-du">26.5s</span>
+                  <span class="dep-act">Rollback</span>
                 </div>
               </div>
               <div class="log">
-                <div class="log-h"><span>آخر نشر</span><span class="t">main · 4f2a1c9</span></div>
+                <div class="log-h"><span>deploy log</span><span class="t">main &#183; 7eb0b8e</span></div>
                 <div class="log-lines">
-                  <span><b>✓</b> commit pushed</span>
-                  <span><b>✓</b> build finished in 38s</span>
-                  <span><b>✓</b> health check passed</span>
-                  <span class="cur"><b>→</b> live at app.example.com</span>
+                  <span><b>&#10003;</b> cloning acme/api @ 7eb0b8e</span>
+                  <span><b>&#10003;</b> build finished in 38s</span>
+                  <span><b>&#10003;</b> health check passed &#183; /health-check</span>
+                  <span class="cur"><b>&#8594;</b> live at api.onmarfa.app</span>
+                </div>
+              </div>
+              <div class="set-hd"><span class="set-t">الإعدادات</span><span class="set-s">settings</span></div>
+              <div class="tiles tiles-2">
+                <div class="tile">
+                  <div class="tile-h"><span>أوامر البناء</span><span class="tile-c">build</span></div>
+                  <div class="kv"><span class="k">build</span><code class="cmd">npm ci &amp;&amp; npm run build</code></div>
+                  <div class="kv"><span class="k">pre-deploy</span><code class="cmd">npx prisma migrate deploy</code></div>
+                  <div class="kv"><span class="k">start</span><code class="cmd">node server.js</code></div>
+                  <div class="tile-f">التلاتة بيتنفذوا بالترتيب مع كل نشر، وقبل ما الخدمة تشتغل.</div>
+                </div>
+                <div class="tile">
+                  <div class="tile-h"><span>النشر</span><span class="tile-c">deploy</span></div>
+                  <div class="kv"><span class="k">auto-deploy</span><span class="ok-pill">on</span></div>
+                  <div class="kv"><span class="k">deploy hook</span><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
+                  <div class="kv"><span class="k">region</span><code>fra1</code></div>
+                  <div class="tile-f">كل <span class="ltr mono">push</span> بينشر لوحده، والهوك بينشر من غير ريبو.</div>
+                </div>
+                <div class="tile">
+                  <div class="tile-h"><span>الدومين والفحص</span><span class="tile-c">domains</span></div>
+                  <div class="kv"><code>app.example.com</code><span class="ok-pill">HTTPS</span></div>
+                  <div class="kv"><span class="k">health check path</span><code>/health-check</code></div>
+                  <div class="tile-f">الشهادة بتتجدد لوحدها، والفحص بيمشي على المسار ده.</div>
+                </div>
+                <div class="tile">
+                  <div class="tile-h"><span>الحوسبة</span><span class="tile-c">compute</span></div>
+                  <div class="kv"><span class="k">instances</span><code>1</code></div>
+                  <div class="kv"><span class="k">autoscaling</span><span class="mask">off</span></div>
+                  <div class="kv"><span class="k">plan</span><code>free</code></div>
+                  <div class="tile-f">تزوّد النسخ بإيدك، أو تسيب التوسّع الأوتوماتيك يشتغل.</div>
+                </div>
+                <div class="tile wide">
+                  <div class="tile-h"><span>المتغيّرات</span><span class="tile-c">3</span></div>
+                  <div class="kv"><code>DATABASE_URL</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
+                  <div class="kv"><code>JWT_SECRET</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
+                  <div class="kv"><code>SMTP_PASS</code><span class="mask">&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;&#8226;</span></div>
+                  <div class="tile-f">مشفّرة، ومش في الكود.</div>
                 </div>
               </div>
             </div>
