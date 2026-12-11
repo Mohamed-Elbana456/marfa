@@ -290,10 +290,12 @@ input:focus,select:focus{outline:none;border-color:var(--violet)}
 .drawer{
   position:fixed;z-index:80;top:0;inset-inline-end:0;bottom:0;width:min(620px,100vw);
   background:var(--bg);border-inline-start:1px solid var(--line);
-  display:flex;flex-direction:column;transform:translateX(101%);
+  display:flex;flex-direction:column;
+  transform:translateX(-101%);visibility:hidden;pointer-events:none;
+  transition:transform .2s ease,visibility .2s ease;
 }
-html[dir=ltr] .drawer{transform:translateX(-101%)}
-.drawer.on{transform:none}
+html[dir=ltr] .drawer{transform:translateX(101%)}
+.drawer.on{transform:none;visibility:visible;pointer-events:auto}
 .drawer-h{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);height:56px}
 .drawer-h .t{font-weight:500;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drawer-b{flex:1;overflow:auto;padding:16px}
@@ -318,9 +320,9 @@ html[dir=ltr] .drawer{transform:translateX(-101%)}
 /* responsive */
 @media (max-width:900px){
   .menu-btn{display:grid}
-  .sidebar{transform:translateX(101%);box-shadow:-20px 0 50px -30px #000}
+  .sidebar{transform:translateX(101%);box-shadow:-20px 0 50px -30px #000;visibility:hidden;pointer-events:none}
   html[dir=ltr] .sidebar{transform:translateX(-101%)}
-  .sidebar.open{transform:none}
+  .sidebar.open{transform:none;visibility:visible;pointer-events:auto}
   main{margin-inline-start:0;padding-top:calc(var(--top) + 20px)}
   .search{max-width:none}
   .brand-sub{display:none}
@@ -460,6 +462,18 @@ html[dir=ltr] .drawer{transform:translateX(-101%)}
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="console.js?v=1" defer></script>
+<script src="console.js?v=2" defer></script>
+<script>
+/* If the console script never boots, say so instead of leaving an empty page. */
+setTimeout(function () {
+  if (window.__marfa) return;
+  var main = document.getElementById('main');
+  if (!main || main.innerText.trim().length > 40) return;
+  main.innerHTML = '<div class="card" style="padding:24px;max-width:520px;margin:10vh auto;text-align:center">' +
+    '<p style="font-size:15px;margin-bottom:6px">الصفحة مش حملت صح.</p>' +
+    '<p style="color:#A1A1AA;font-size:13px;margin-bottom:16px">حدّث الصفحة، ولو المشكلة فضلت سجّل الخروج وادخل تاني.</p>' +
+    '<button class="btn primary" onclick="location.reload()">حدّث</button></div>';
+}, 4000);
+</script>
 </body>
 </html>
