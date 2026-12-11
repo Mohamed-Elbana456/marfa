@@ -249,7 +249,26 @@ var STR = {
   cronOk: ['نجحت', 'OK'],
   cronFailed: ['فشلت', 'Failed'],
   cronKind: ['مهمة مجدولة', 'Cron job'],
-  cronLimits: ['الحدود: {n} مهام للمشروع، آخر {r} تشغيل محفوظين، وأقصى مدة {s} ثانية للتشغيل.', 'Limits: {n} jobs per project, the last {r} runs kept, {s}s max per run.']
+  cronLimits: ['الحدود: {n} مهام للمشروع، آخر {r} تشغيل محفوظين، وأقصى مدة {s} ثانية للتشغيل.', 'Limits: {n} jobs per project, the last {r} runs kept, {s}s max per run.'],
+
+  upKind: ['موقع مرفوع', 'Uploaded site'],
+  upNew: ['موقع بالرفع', 'Uploaded site'],
+  upDesc: ['اسحب مجلد أو zip ومش محتاج GitHub.', 'Drop a folder or a zip, no GitHub needed.'],
+  upName: ['اسم الموقع', 'Site name'],
+  upCreate: ['اعمل الموقع', 'Create site'],
+  upDrop: ['اسحب المجلد أو الـ zip هنا، أو اختار من الزرار اللي تحت.', 'Drop a folder or a zip here, or use the buttons below.'],
+  upFolder: ['اختار مجلد', 'Choose folder'],
+  upFiles: ['اختار ملفات', 'Choose files'],
+  upZip: ['ارفع zip', 'Upload zip'],
+  upSend: ['ارفع وانشر', 'Upload and deploy'],
+  upSending: ['بنرفع…', 'Uploading…'],
+  upLive: ['الموقع شغال على', 'The site is live at'],
+  upChosen: ['{n} ملف، {s}', '{n} files, {s}'],
+  upLimits: ['الحدود: {f} ملف، {b} للمجلد، و{zl} لأرشيف الـ zip. لازم index.html في الأصل.', 'Limits: {f} files, {b} per folder, {zl} for a zip. index.html is required at the top level.'],
+  upNeedIndex: ['الملفات لازم يكون فيها index.html في الأصل.', 'The files need an index.html at the top level.'],
+  upDone: ['الموقع اتنشر.', 'The site is live.'],
+  upEmpty: ['لسه مرفعتش حاجة. ارفع أول نسخة.', 'Nothing uploaded yet. Send the first version.'],
+  upHistory: ['النسخ المرفوعة', 'Uploaded versions'],
 };
 
 var lang = 'ar';
@@ -271,7 +290,9 @@ function api(path, opts) {
   var o = opts || {};
   var init = { method: o.method || 'GET', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
   if (o.body !== undefined) init.body = JSON.stringify(o.body);
-  return fetch(path, init).then(function (res) {
+  return fetch(path, init).catch(function () {
+    throw new Error(t('err'));
+  }).then(function (res) {
     return res.json().catch(function () { return {}; }).then(function (body) {
       if (res.status === 401) { window.location.href = '/'; throw new Error('unauthorized'); }
       if (!res.ok) { var e = new Error((body && (body.error || body.message)) || ('HTTP ' + res.status)); e.body = body; throw e; }
@@ -370,6 +391,7 @@ function emptyState() {
         newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
         newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
         newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
+        newCard('upload', 'upNew', 'upDesc', '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>') +
       '</div>' +
     '</div>';
 }
@@ -431,6 +453,7 @@ function stat(k, v, s, small) {
 
 function projectCell(p) {
   if (p.kind === 'database') return '<span class="status"><i class="dot live" aria-hidden="true"></i>' + t('dbKind') + '</span>';
+  if (p.kind === 'upload') return '<span class="status"><i class="dot ' + (p.activeDeployId ? 'live' : 'idle') + '" aria-hidden="true"></i>' + t('upKind') + '</span>';
   if (p.kind === 'cron') {
     var last = (p.crons || [])[0] || {};
     var cls = last.lastStatus === 'ok' ? 'live' : last.lastStatus === 'failed' ? 'failed' : 'idle';
@@ -929,6 +952,7 @@ function typeChooser() {
       newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
       newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
       newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
+      newCard('upload', 'upNew', 'upDesc', '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>') +
     '</div>';
   openModal(t('chooseType'), html,
     '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>');
@@ -937,6 +961,7 @@ function typeChooser() {
 function createModal(kind) {
   if (kind === 'database') return databaseModal();
   if (kind === 'cron') return cronModal();
+  if (kind === 'upload') return uploadModal();
   var type = kind === 'static' ? 'static' : 'auto';
   var body = '' +
     '<div class="field"><label for="f-repo">' + t('repo') + '</label>' +
@@ -1298,11 +1323,157 @@ function domainRows(p) {
   }).join('');
 }
 
+function uploadModal() {
+  var body = '' +
+    '<div class="field"><label for="u-name">' + t('upName') + '</label>' +
+      '<input id="u-name" type="text" placeholder="my-site" autocomplete="off" spellcheck="false"></div>' +
+    '<p class="note">' + t('upLimits', { f: 60, b: '2 MB', zl: '8 MB' }) + '</p>' +
+    '<div class="msg" id="u-msg"></div>';
+  openModal(t('upNew'), body,
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn primary" id="u-submit">' + t('upCreate') + '</button>');
+  el('u-submit').addEventListener('click', function () {
+    var name = el('u-name').value.trim() || 'site';
+    var btn = el('u-submit');
+    btn.disabled = true; btn.textContent = t('creating');
+    api('/api/projects', { method: 'POST', body: { kind: 'upload', name: name } })
+      .then(function (res) {
+        closeModal(); toast(t('createOk'));
+        return load().then(function () {
+          if (res && res.project) { window.location.hash = '#/projects'; uploadSettings(res.project.id); }
+        });
+      })
+      .catch(function (err) {
+        btn.disabled = false; btn.textContent = t('upCreate');
+        var m = el('u-msg'); m.className = 'msg err'; m.textContent = (err && err.message) || t('err');
+      });
+  });
+}
+
+function readFileBase64(file) {
+  return new Promise(function (resolve, reject) {
+    var reader = new FileReader();
+    reader.onload = function () { resolve(String(reader.result).split(',')[1] || ''); };
+    reader.onerror = function () { reject(new Error('could not read ' + file.name)); };
+    reader.readAsDataURL(file);
+  });
+}
+
+function uploadSettings(id) {
+  var p = projectById(id);
+  if (!p) return;
+  var url = absolute(p.url);
+  var history = (p.deploys || []).filter(function (d) { return d.status === 'live' || d.status === 'superseded'; }).slice(0, 8);
+  var html = '' +
+    '<p class="note" style="margin-bottom:12px">' + t('upLimits', { f: 60, b: '2 MB', zl: '8 MB' }) + '</p>' +
+    '<div id="up-zone" class="card" style="padding:26px;text-align:center;border-style:dashed;margin-bottom:14px">' +
+      '<p class="note" id="up-hint">' + t('upDrop') + '</p>' +
+      '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px">' +
+        '<button class="btn ghost sm" id="up-folder">' + t('upFolder') + '</button>' +
+        '<button class="btn ghost sm" id="up-files">' + t('upFiles') + '</button>' +
+        '<button class="btn ghost sm" id="up-zip">' + t('upZip') + '</button>' +
+      '</div>' +
+      '<input id="up-folder-input" type="file" webkitdirectory directory multiple hidden>' +
+      '<input id="up-files-input" type="file" multiple hidden>' +
+      '<input id="up-zip-input" type="file" accept=".zip,application/zip" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-label="zip">' +
+      '<div class="msg" id="up-msg" style="margin-top:12px"></div>' +
+    '</div>' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      '<button class="btn primary sm" id="up-send" disabled>' + t('upSend') + '</button>' +
+      '<span class="note" id="up-chosen"></span>' +
+    '</div>' +
+    (url ? '<div class="card" style="margin-top:16px"><div class="card-b"><div class="note">' + t('upLive') + '</div>' +
+      '<a class="t-link ltr" href="' + esc(url) + '" target="_blank" rel="noopener" style="font-size:13px">' + esc(url) + '</a></div></div>' : '') +
+    '<div class="card" style="margin-top:14px"><div class="card-h"><h2>' + t('upHistory') + '</h2></div><div class="rows">' +
+      (history.length ? history.map(function (d) {
+        return '<div class="row"><i class="dot ' + (d.status === 'live' ? 'live' : 'idle') + '"></i>' +
+          '<span class="grow"><span class="t" style="font-size:12.5px">' + esc(d.message || d.id) + '</span>' +
+          '<span class="s"> ' + esc(ago(d.startedAt)) + '</span></span></div>';
+      }).join('') : '<div class="empty-inline">' + t('upEmpty') + '</div>') +
+    '</div></div>';
+  openDrawer(p.name + ' · ' + t('upKind'), html);
+
+  var picked = [];
+  var zone = el('up-zone');
+  var send = el('up-send');
+  var msg = el('up-msg');
+
+  function showPicked() {
+    var bytes = picked.reduce(function (a, f) { return a + f.size; }, 0);
+    el('up-chosen').textContent = picked.length ? t('upChosen', { n: picked.length, s: (bytes / 1024).toFixed(0) + ' KB' }) : '';
+    send.disabled = !picked.length;
+  }
+  function take(list) {
+    picked = Array.prototype.slice.call(list || []);
+    msg.className = 'msg';
+    msg.textContent = '';
+    showPicked();
+  }
+  el('up-folder').addEventListener('click', function () { el('up-folder-input').click(); });
+  el('up-files').addEventListener('click', function () { el('up-files-input').click(); });
+  el('up-zip').addEventListener('click', function () { el('up-zip-input').click(); });
+  el('up-folder-input').addEventListener('change', function (e) { take(e.target.files); });
+  el('up-files-input').addEventListener('change', function (e) { take(e.target.files); });
+  el('up-zip-input').addEventListener('change', function (e) { take(e.target.files); });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    zone.addEventListener(ev, function (e) { e.preventDefault(); zone.style.borderColor = 'var(--accent)'; });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    zone.addEventListener(ev, function (e) { e.preventDefault(); zone.style.borderColor = ''; });
+  });
+  zone.addEventListener('drop', function (e) {
+    var items = e.dataTransfer && e.dataTransfer.files;
+    if (items && items.length) take(items);
+  });
+
+  send.addEventListener('click', function () {
+    if (!picked.length) return;
+    var isZip = picked.length === 1 && /\.zip$/i.test(picked[0].name);
+    send.disabled = true;
+    send.textContent = t('upSending');
+    msg.className = 'msg';
+    msg.textContent = '';
+    var job;
+    if (isZip) {
+      job = fetch('/api/projects/' + id + '/upload', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/zip' },
+        body: picked[0],
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (!res.ok) throw new Error(body.error || t('err'));
+          return body;
+        });
+      });
+    } else {
+      job = Promise.all(picked.map(function (file) {
+        return readFileBase64(file).then(function (data) {
+          return { path: file.webkitRelativePath || file.name, data: data };
+        });
+      })).then(function (files) {
+        return api('/api/projects/' + id + '/upload', { method: 'POST', body: { files: files } });
+      });
+    }
+    job.then(function (res) {
+      toast(t('upDone'));
+      picked = [];
+      return load().then(function () { uploadSettings(id); });
+    }).catch(function (err) {
+      send.disabled = false;
+      send.textContent = t('upSend');
+      msg.className = 'msg err';
+      msg.textContent = (err && err.message) || t('err');
+    });
+  });
+}
+
 function projectSettings(id) {
   var p = projectById(id);
   if (!p) return;
   if (p.kind === 'database') return dbSettings(id);
   if (p.kind === 'cron') return cronSettings(id);
+  if (p.kind === 'upload') return uploadSettings(id);
   var env = p.env || {};
   var envKeys = Object.keys(env);
   var envRows = envKeys.length ? envKeys.map(function (k) {
