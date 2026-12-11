@@ -205,9 +205,12 @@
     var gb = function (n) { return (n / (1024 * 1024 * 1024)).toFixed(1) + ' GB'; };
     var mb = function (n) { return Math.round(n / (1024 * 1024)) + ' MB'; };
     var store = s.store && s.store.remote ? t('storeRemote') : t('storeDisk');
+    var mem = s.memory && s.memory.limit
+      ? mb(s.memory.available) + ' / ' + mb(s.memory.limit)
+      : mb(s.memory ? s.memory.available : 0);
     var kv = [
       [t('running'), s.runningApps + ' / ' + s.maxApps],
-      [t('memFree'), mb(s.memory.available)],
+      [t('memFree'), mem],
       [t('diskFree'), s.disk ? gb(s.disk.free) : '—'],
       [t('uptime'), Math.round(s.uptimeSeconds / 60) + ' min'],
       [t('storeWhere'), store],
