@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مرفأ — استضافة من غير كارت</title>
+<meta name="description" content="مرفأ منصّة استضافة بتشتغل زي Render: اربط ريبو GitHub، وكل push بيطلع لايف بـ HTTPS أوتوماتيك. بايثون، Node، PHP، Postgres — من غير فيزا في الأول. قيد الإنشاء.">
+<meta name="theme-color" content="#060B14">
+<meta property="og:type" content="website">
+<meta property="og:title" content="مرفأ — استضافة من غير كارت">
+<meta property="og:description" content="ارفع موقعك من غير فيزا. اربط GitHub، وكل push بيطلع لايف بـ HTTPS. قيد الإنشاء.">
+<meta property="og:locale" content="ar_EG">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1424'/%3E%3Cpath d='M32 14v26M32 40c-6 0-11-4-11-9M32 40c6 0 11-4 11-9M20 46h24' stroke='%23D4AF37' stroke-width='3.2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#05090F;
+  --navy:#0A1120;
+  --navy-2:#0E1728;
+  --navy-3:#131F35;
+  --line:rgba(212,175,55,.16);
+  --line-soft:rgba(255,255,255,.07);
+  --gold:#D4AF37;
+  --gold-soft:#E8CF8A;
+  --gold-deep:#A8842A;
+  --cream:#F6F2E8;
+  --body:#AEB9CC;
+  --muted:#7D8AA0;
+  --ok:#5FBF9A;
+  --radius:22px;
+  --pad:clamp(18px,5vw,28px);
+  --sec:clamp(64px,11vw,132px);
+  --maxw:1140px;
+  --ff:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+  --fl:"Inter","IBM Plex Sans Arabic",system-ui,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{
+  margin:0;background:var(--ink);color:var(--body);font-family:var(--ff);
+  font-size:clamp(15px,1.6vw,17px);line-height:1.85;font-weight:400;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+img,svg{max-width:100%;display:block}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,h4{margin:0;color:var(--cream);font-weight:700;line-height:1.28;letter-spacing:-.005em}
+p{margin:0}
+.lat{font-family:var(--fl);direction:ltr;unicode-bidi:isolate;display:inline-block}
+.wrap{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--pad)}
+.gold{background:linear-gradient(100deg,var(--gold-soft),var(--gold) 45%,var(--gold-deep));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ---------- skip + focus ---------- */
+.skip{position:absolute;inset-inline-start:-9999px;top:0;background:var(--gold);color:#101010;padding:10px 16px;border-radius:0 0 12px 12px;z-index:99}
+.skip:focus{inset-inline-start:12px}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:6px}
+
+/* ---------- header ---------- */
+header{
+  position:sticky;top:0;z-index:50;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  background:linear-gradient(180deg,rgba(5,9,15,.88),rgba(5,9,15,.55));
+  border-bottom:1px solid rgba(255,255,255,.05);
+}
+.nav{display:flex;align-items:center;gap:18px;min-height:66px}
+.brand{display:flex;align-items:center;gap:10px;margin-inline-end:auto}
+.mark{width:34px;height:34px;flex:0 0 auto;border-radius:10px;background:linear-gradient(160deg,var(--navy-3),var(--navy));border:1px solid var(--line);display:grid;place-items:center}
+.brand-name{font-size:1.16rem;font-weight:700;color:var(--cream);line-height:1}
+.brand-sub{display:block;font-family:var(--fl);font-size:.62rem;letter-spacing:.22em;color:var(--gold);margin-top:5px;font-weight:600}
+.nav-links{display:none;gap:26px;font-size:.94rem;color:var(--body)}
+.nav-links a:hover{color:var(--gold-soft)}
+.nav-cta{display:none}
+@media (min-width:900px){
+  .nav-links{display:flex}
+  .nav-cta{display:inline-flex}
+}
+
+/* ---------- buttons ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  min-height:52px;padding:0 26px;border-radius:14px;border:1px solid transparent;
+  font-family:var(--ff);font-size:1rem;font-weight:600;cursor:pointer;
+  transition:transform .18s ease,box-shadow .25s ease,background .25s ease,border-color .25s ease;
+}
+.btn-gold{background:linear-gradient(100deg,var(--gold-soft),var(--gold) 55%,var(--gold-deep));color:#141005;box-shadow:0 10px 30px -12px rgba(212,175,55,.6)}
+.btn-gold:hover{transform:translateY(-2px);box-shadow:0 16px 40px -14px rgba(212,175,55,.75)}
+.btn-ghost{background:rgba(255,255,255,.03);border-color:var(--line-soft);color:var(--cream)}
+.btn-ghost:hover{border-color:var(--line);background:rgba(255,255,255,.06)}
+.btn-sm{min-height:42px;padding:0 18px;font-size:.9rem;border-radius:11px}
+
+/* ---------- hero ---------- */
+.hero{position:relative;padding-block:clamp(46px,8vw,88px) var(--sec);overflow:hidden}
+.hero::before{
+  content:"";position:absolute;inset:-20% -10% auto -10%;height:130%;
+  background:
+    radial-gradient(58% 46% at 76% 4%,rgba(212,175,55,.16),transparent 62%),
+    radial-gradient(48% 40% at 12% 22%,rgba(38,74,138,.28),transparent 66%),
+    radial-gradient(70% 60% at 50% 120%,rgba(10,17,32,.9),transparent 70%);
+  pointer-events:none;
+}
+.hero::after{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
+  background-size:72px 72px;
+  mask-image:radial-gradient(70% 60% at 50% 20%,#000 20%,transparent 78%);
+  -webkit-mask-image:radial-gradient(70% 60% at 50% 20%,#000 20%,transparent 78%);
+}
+.hero .wrap{position:relative;z-index:1}
+.hero-grid{display:grid;gap:clamp(34px,5vw,58px);align-items:center}
+@media (min-width:1000px){.hero-grid{grid-template-columns:1.06fr .94fr}}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:9px;padding:7px 15px 7px 13px;border-radius:100px;
+  border:1px solid var(--line);background:rgba(212,175,55,.06);
+  font-size:.8rem;color:var(--gold-soft);font-weight:500;margin-bottom:22px;
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 4px rgba(212,175,55,.16);flex:0 0 auto}
+h1{font-size:clamp(2.05rem,6.4vw,3.7rem);font-weight:700;line-height:1.24}
+.hero-sub{margin-top:20px;font-size:clamp(1rem,2.1vw,1.14rem);color:var(--body);max-width:38em;line-height:1.9}
+.hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.hero-actions .btn{flex:1 1 auto;min-width:190px}
+@media (min-width:620px){.hero-actions .btn{flex:0 0 auto}}
+.hero-facts{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:26px;font-size:.86rem;color:var(--muted)}
+.hero-facts span{display:inline-flex;align-items:center;gap:7px}
+.tick{color:var(--ok);flex:0 0 auto}
+
+/* ---------- terminal card ---------- */
+.term{
+  position:relative;border-radius:var(--radius);border:1px solid var(--line);
+  background:linear-gradient(165deg,rgba(19,31,53,.92),rgba(8,14,26,.96));
+  box-shadow:0 40px 90px -50px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.05);
+  overflow:hidden;
+}
+.term-bar{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.02)}
+.term-bar i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.16);display:block}
+.term-bar .t{margin-inline-start:auto;font-family:var(--fl);font-size:.7rem;letter-spacing:.12em;color:var(--muted)}
+.term-body{padding:18px 18px 22px;font-family:var(--fl);direction:ltr;text-align:left;font-size:.82rem;line-height:2.1}
+.term-body div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmd{color:var(--cream)}
+.cmd b{color:var(--gold-soft);font-weight:600}
+.ok{color:var(--ok)}
+.dim{color:#6E7C93}
+.url{color:#7FB4F5}
+.term-note{padding:0 18px 18px;font-size:.76rem;color:var(--muted);font-family:var(--ff);direction:rtl;text-align:right}
+
+/* ---------- section shell ---------- */
+section{position:relative}
+.sec{padding-block:var(--sec)}
+.sec-head{max-width:44em;margin-bottom:clamp(30px,5vw,52px)}
+.kicker{font-family:var(--fl);font-size:.72rem;letter-spacing:.24em;color:var(--gold);font-weight:600;margin-bottom:14px}
+h2{font-size:clamp(1.5rem,4.2vw,2.35rem);line-height:1.32}
+.sec-head p{margin-top:14px;color:var(--body)}
+.hr{height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent)}
+
+/* ---------- features ---------- */
+.cards{display:grid;gap:16px;grid-template-columns:1fr}
+@media (min-width:680px){.cards{grid-template-columns:1fr 1fr}}
+@media (min-width:1000px){.cards{grid-template-columns:1fr 1fr 1fr}}
+.card{
+  position:relative;padding:26px 24px 28px;border-radius:var(--radius);
+  border:1px solid var(--line-soft);
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.012));
+  transition:transform .25s ease,border-color .25s ease,background .25s ease;
+}
+.card:hover{transform:translateY(-3px);border-color:var(--line);background:linear-gradient(180deg,rgba(212,175,55,.07),rgba(255,255,255,.015))}
+.card .ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;margin-bottom:18px;border:1px solid var(--line);background:rgba(212,175,55,.07);color:var(--gold)}
+.card h3{font-size:1.06rem;margin-bottom:9px}
+.card p{font-size:.94rem;color:var(--body);line-height:1.85}
+
+/* ---------- steps ---------- */
+.steps{display:grid;gap:0;counter-reset:s}
+.step{position:relative;padding:26px 0 26px 0;border-top:1px solid var(--line-soft);display:grid;gap:10px;grid-template-columns:auto 1fr}
+.step:last-child{border-bottom:1px solid var(--line-soft)}
+.step-n{
+  width:40px;height:40px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+  font-family:var(--fl);font-weight:600;font-size:.95rem;color:var(--gold);
+  border:1px solid var(--line);background:rgba(212,175,55,.07);
+}
+.step-body{padding-inline-start:16px}
+.step h3{font-size:1.08rem;margin-bottom:7px}
+.step p{font-size:.95rem}
+.step code{font-family:var(--fl);font-size:.84rem;background:rgba(255,255,255,.06);border:1px solid var(--line-soft);padding:2px 7px;border-radius:6px;color:var(--gold-soft);direction:ltr;display:inline-block}
+
+/* ---------- stacks ---------- */
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{
+  padding:9px 17px;border-radius:100px;border:1px solid var(--line-soft);
+  background:rgba(255,255,255,.03);font-family:var(--fl);font-size:.84rem;color:#C7D0DF;
+}
+.chip:hover{border-color:var(--line);color:var(--gold-soft)}
+.stacks-note{margin-top:18px;font-size:.9rem;color:var(--muted)}
+
+/* ---------- comparison ---------- */
+.cmp{border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
+.cmp-head,.cmp-row{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.cmp-head{background:rgba(212,175,55,.06);border-bottom:1px solid var(--line)}
+.cmp-row{border-bottom:1px solid rgba(255,255,255,.05)}
+.cmp-row:last-child{border-bottom:0}
+.cmp-label{grid-column:1/-1;padding:14px 18px 4px;font-size:.86rem;color:var(--muted)}
+.cmp-cell{padding:6px 18px 16px;font-size:.94rem;display:flex;align-items:flex-start;gap:8px}
+.cmp-cell.us{color:var(--cream);font-weight:600}
+.cmp-cell.them{color:var(--muted)}
+.cmp-head .cmp-cell{padding:15px 18px;font-size:.92rem;font-weight:600}
+.cmp-head .us{color:var(--gold)}
+.cmp-head .them{color:var(--body)}
+@media (min-width:820px){
+  .cmp-head,.cmp-row{grid-template-columns:1.35fr 1fr 1fr}
+  .cmp-label{grid-column:auto;padding:16px 18px;font-size:.95rem;color:var(--body);align-self:center}
+  .cmp-cell{padding:16px 18px}
+  .cmp-head .cmp-cell{padding:16px 18px}
+}
+.cmp-foot{padding:16px 18px;font-size:.82rem;color:var(--muted);border-top:1px solid var(--line-soft);background:rgba(255,255,255,.015);line-height:1.9}
+
+/* ---------- waitlist ---------- */
+.cta{
+  position:relative;border-radius:calc(var(--radius) + 6px);overflow:hidden;
+  border:1px solid var(--line);
+  background:
+    radial-gradient(80% 120% at 85% 0%,rgba(212,175,55,.14),transparent 60%),
+    linear-gradient(160deg,rgba(19,31,53,.95),rgba(7,12,22,.98));
+  padding:clamp(26px,5vw,52px);
+}
+.cta-grid{display:grid;gap:clamp(26px,4vw,44px)}
+@media (min-width:920px){.cta-grid{grid-template-columns:1fr 1fr;align-items:start}}
+.cta h2{font-size:clamp(1.4rem,3.6vw,2rem)}
+.cta p{margin-top:14px;color:var(--body)}
+form{margin-top:6px}
+.field{margin-bottom:14px}
+label{display:block;font-size:.86rem;color:var(--body);margin-bottom:7px;font-weight:500}
+input,textarea{
+  width:100%;font-family:var(--ff);font-size:.98rem;color:var(--cream);
+  background:rgba(5,9,15,.7);border:1px solid rgba(255,255,255,.1);border-radius:13px;
+  padding:13px 15px;min-height:50px;transition:border-color .2s ease,box-shadow .2s ease;
+}
+textarea{min-height:96px;resize:vertical;line-height:1.7}
+input::placeholder,textarea::placeholder{color:#5F6C82}
+input:focus,textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(212,175,55,.14)}
+form .btn{width:100%;margin-top:6px}
+.form-note{margin-top:14px;font-size:.79rem;color:var(--muted);line-height:1.8}
+.done{
+  display:none;margin-top:16px;padding:16px 18px;border-radius:14px;
+  border:1px solid rgba(95,191,154,.35);background:rgba(95,191,154,.08);color:#CDEBDD;font-size:.9rem;line-height:1.85;
+}
+.done.show{display:block}
+
+/* ---------- footer ---------- */
+footer{border-top:1px solid rgba(255,255,255,.06);padding-block:34px;margin-top:0}
+.foot{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:center;justify-content:space-between;font-size:.85rem;color:var(--muted)}
+.foot a{color:var(--body)}
+.foot a:hover{color:var(--gold-soft)}
+.foot .brand-name{font-size:1rem}
+
+/* ---------- reveal ---------- */
+html.js .reveal{opacity:0;transform:translateY(16px);transition:opacity .7s ease,transform .7s ease}
+html.js .reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){
+  html.js .reveal{opacity:1;transform:none;transition:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="مرفأ — الصفحة الرئيسية">
+      <span class="mark" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v10"/><path d="M12 14c-2.8 0-5-1.8-5-4"/><path d="M12 14c2.8 0 5-1.8 5-4"/><path d="M6 18h12"/></svg>
+      </span>
+      <span>
+        <span class="brand-name">مرفأ</span>
+        <span class="brand-sub">MARFA</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="أقسام الصفحة">
+      <a href="#features">المميزات</a>
+      <a href="#how">بتشتغل إزاي</a>
+      <a href="#stacks">اللغات</a>
+      <a href="#compare">مقارنة</a>
+    </nav>
+    <a class="btn btn-gold btn-sm nav-cta" href="#waitlist">احجز مكانك</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <span class="eyebrow"><span class="dot" aria-hidden="true"></span> قيد الإنشاء · النسخة الأولى</span>
+          <h1>ارفع موقعك <span class="gold">من غير فيزا</span>.<br>ولا كارت. ولا انتظار.</h1>
+          <p class="hero-sub">
+            مرفأ منصّة استضافة بتشتغل زي <span class="lat">Render</span>: تربط ريبو <span class="lat">GitHub</span>، وكل <span class="lat">push</span> بيطلع لايف بـ <span class="lat">HTTPS</span> أوتوماتيك.
+            بايثون، <span class="lat">Node</span>، <span class="lat">PHP</span>، <span class="lat">Postgres</span> — أي حاجة بتشتغل في حاوية، بتشتغل هنا.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-gold" href="#waitlist">احجز مكانك قبل الافتتاح</a>
+            <a class="btn btn-ghost" href="#how">شوف بتشتغل إزاي</a>
+          </div>
+          <div class="hero-facts">
+            <span><svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> من غير بيانات دفع في الأول</span>
+            <span><svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> <span class="lat">HTTPS</span> أوتوماتيك</span>
+            <span><svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> نشر مع كل <span class="lat">push</span></span>
+          </div>
+        </div>
+
+        <div class="term" aria-label="مثال توضيحي لشكل النشر">
+          <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">deploy</span></div>
+          <div class="term-body" dir="ltr">
+            <div class="cmd"><b>$</b> git push origin main</div>
+            <div class="ok">✓ commit 4f2a1c9 received</div>
+            <div class="ok">✓ build: python 3.12 <span class="dim">— 41s</span></div>
+            <div class="ok">✓ container started <span class="dim">— 1 replica</span></div>
+            <div class="ok">✓ https certificate ready</div>
+            <div class="url">→ https://app.example.com</div>
+          </div>
+          <p class="term-note">ده شكل التجربة اللي بنبنيها. المنصّة نفسها لسه في التطوير.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap"><div class="hr"></div></div>
+
+  <section class="sec" id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">WHY MARFA</div>
+        <h2>اللي بيهم: ترفع وتشتغل. مش تلف على الفيزا والبطاقات.</h2>
+        <p>كل حاجة في مرفأ متبنية حوالين نفس الفكرة: من أول <span class="lat">git push</span> لحد موقع شغال على النت، من غير خطوات زيادة.</p>
+      </div>
+      <div class="cards">
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 14.5h4"/></svg></span>
+          <h3>من غير كارت</h3>
+          <p>تبدأ من غير أي بيانات دفع. الكارت (لو احتاجه) بيبقى في مرحلة إنك محتاج سيرفر أكبر، مش عشان تجرّب.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9c0 4-3 6-7.5 7"/></svg></span>
+          <h3>نشر مع كل <span class="lat">push</span></h3>
+          <p>توصل الريبو مرة واحدة. بعد كده كل <span class="lat">push</span> على <span class="lat">main</span> بيبني وينشر لوحده، من غير ما تفتح لوحة تحكم.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <h3><span class="lat">HTTPS</span> لوحده</h3>
+          <p>شهادة مجانية وبتتجدد أوتوماتيك لكل نطاق. مش هتلمس إعدادات شهادات ولا هتدفع لمزوّد تاني.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.5 4.9v9.2L12 21.5 3.5 16.6V7.4z"/><path d="M12 12l8.5-4.6M12 12v9.5M12 12L3.5 7.4"/></svg></span>
+          <h3>أي لغة، أي فريمورك</h3>
+          <p>كل مشروع في حاوية <span class="lat">Docker</span> لوحده. بايثون، <span class="lat">Node</span>، <span class="lat">PHP</span>، <span class="lat">Go</span>، <span class="lat">Ruby</span>، <span class="lat">.NET</span> — نفس التجربة بالظبط.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3.2"/><path d="M4 6v6c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V6"/><path d="M4 12v6c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2v-6"/></svg></span>
+          <h3>قاعدة بيانات جاهزة</h3>
+          <p><span class="lat">Postgres</span> و<span class="lat">Redis</span> في نفس المشروع، بنفس النشر والنسخ الاحتياطي، من غير سيرفر تاني تديره.</p>
+        </article>
+        <article class="card reveal">
+          <span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/><circle cx="18.5" cy="17.5" r="3"/></svg></span>
+          <h3>لوجز وأسرار واضحة</h3>
+          <p>تشوف الـ <span class="lat">build</span> واللوجز لحظة بلحظة، وتحط متغيّرات البيئة والأسرار من لوحة واحدة، بعيد عن الكود.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap"><div class="hr"></div></div>
+
+  <section class="sec" id="how">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">HOW IT WORKS</div>
+        <h2>تلات خطوات. من الريبو للّينك.</h2>
+      </div>
+      <div class="steps">
+        <div class="step reveal">
+          <span class="step-n" aria-hidden="true">١</span>
+          <div class="step-body">
+            <h3>اربط <span class="lat">GitHub</span></h3>
+            <p>اختار الريبو والفرع. مرفأ بتقرأ <code>Dockerfile</code> لو موجود، ولو مش موجود بتكتشف نوع المشروع لوحدها وتجهّز البناء المناسب.</p>
+          </div>
+        </div>
+        <div class="step reveal">
+          <span class="step-n" aria-hidden="true">٢</span>
+          <div class="step-body">
+            <h3>بنبني في حاوية معزولة</h3>
+            <p>كل <span class="lat">push</span> بيبدأ بناء نضيف في بيئة منفصلة. لو فشل، السبب بيظهرلك في اللوج قبل ما يوصل للايف — والنسخة القديمة بتفضل شغالة.</p>
+          </div>
+        </div>
+        <div class="step reveal">
+          <span class="step-n" aria-hidden="true">٣</span>
+          <div class="step-body">
+            <h3>بيطلع لايف بـ <span class="lat">HTTPS</span></h3>
+            <p>لينك جاهز على طول، وكل <span class="lat">push</span> جديد بينزل تلقائي. تحط دومينك وقت ما تحب، والشهادة بتتجدد لوحدها.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap"><div class="hr"></div></div>
+
+  <section class="sec" id="stacks">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">RUNTIMES</div>
+        <h2>بتشغّل اللي انت بتكتبه بيه.</h2>
+        <p>مش محتاجين نضيف دعم لكل لغة لوحدها — الحاوية بتشيل أي حاجة. دي أشهر اللي بنشتغل عليها في النسخة الأولى.</p>
+      </div>
+      <div class="chips reveal">
+        <span class="chip">Python</span>
+        <span class="chip">Django</span>
+        <span class="chip">FastAPI</span>
+        <span class="chip">Flask</span>
+        <span class="chip">Node.js</span>
+        <span class="chip">Next.js</span>
+        <span class="chip">Express</span>
+        <span class="chip">PHP</span>
+        <span class="chip">Laravel</span>
+        <span class="chip">Go</span>
+        <span class="chip">Ruby</span>
+        <span class="chip">Rails</span>
+        <span class="chip">Rust</span>
+        <span class="chip">Java</span>
+        <span class="chip">Spring</span>
+        <span class="chip">.NET</span>
+        <span class="chip">Elixir</span>
+        <span class="chip">Static HTML</span>
+        <span class="chip">Docker</span>
+        <span class="chip">Postgres</span>
+        <span class="chip">MySQL</span>
+        <span class="chip">Redis</span>
+        <span class="chip">MongoDB</span>
+      </div>
+      <p class="stacks-note reveal">عندك لغة مش في القايمة؟ لو بتشتغل في حاوية، فهي مدعومة.</p>
+    </div>
+  </section>
+
+  <div class="wrap"><div class="hr"></div></div>
+
+  <section class="sec" id="compare">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="kicker">MARFA vs RENDER</div>
+        <h2>إيه الفرق عن <span class="lat">Render</span>؟</h2>
+        <p><span class="lat">Render</span> منصّة محترمة وبنحترمها. الجدول ده عن النقاط اللي بتفرق معانا احنا، واللي وقفت في طريقنا.</p>
+      </div>
+      <div class="cmp reveal" role="table" aria-label="مقارنة بين مرفأ و Render">
+        <div class="cmp-head" role="row">
+          <div class="cmp-cell" role="columnheader">النقطة</div>
+          <div class="cmp-cell us" role="columnheader">مرفأ <span style="color:var(--muted);font-weight:400">(قيد الإنشاء)</span></div>
+          <div class="cmp-cell them" role="columnheader"><span class="lat">Render</span></div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">بيانات دفع عشان تبدأ</div>
+          <div class="cmp-cell us" role="cell"><svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> مش مطلوبة</div>
+          <div class="cmp-cell them" role="cell">بيطلب كارت — وده اللي وقّفنا</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">طبقة مجانية</div>
+          <div class="cmp-cell us" role="cell"><svg class="tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> من أول يوم، من غير تاريخ انتهاء</div>
+          <div class="cmp-cell them" role="cell">موجودة، بحدود</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">نشر مع كل <span class="lat">push</span></div>
+          <div class="cmp-cell us" role="cell">أيوه</div>
+          <div class="cmp-cell them" role="cell">أيوه</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader"><span class="lat">HTTPS</span> أوتوماتيك</div>
+          <div class="cmp-cell us" role="cell">أيوه</div>
+          <div class="cmp-cell them" role="cell">أيوه</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">بايثون و<span class="lat">Node</span> و<span class="lat">PHP</span></div>
+          <div class="cmp-cell us" role="cell">أيوه، وفي حاوية</div>
+          <div class="cmp-cell them" role="cell">أيوه</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">قاعدة بيانات في نفس المشروع</div>
+          <div class="cmp-cell us" role="cell">أيوه</div>
+          <div class="cmp-cell them" role="cell">أيوه، بحدود</div>
+        </div>
+        <div class="cmp-row" role="row">
+          <div class="cmp-label" role="rowheader">دومين مخصص</div>
+          <div class="cmp-cell us" role="cell">أيوه</div>
+          <div class="cmp-cell them" role="cell">أيوه</div>
+        </div>
+        <p class="cmp-foot">
+          العمود الأول هو اللي بنبنيه دلوقتي، مش منتج شغّال. المعلومات عن <span class="lat">Render</span> من تجربتنا المباشرة معاهم، وشروطهم بتتغير — راجع موقعهم للتفاصيل الحالية.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="waitlist" style="padding-top:0">
+    <div class="wrap">
+      <div class="cta reveal">
+        <div class="cta-grid">
+          <div>
+            <div class="kicker">EARLY ACCESS</div>
+            <h2>احجز مكانك قبل ما نفتح.</h2>
+            <p>
+              مرفأ لسه بتتبني. سيب اسمك وطريقة توصلك، وهتكون من أول الناس اللي يعرفوا لما أول نسخة تشتغل.
+              مفيش بيانات دفع، ومفيش التزام.
+            </p>
+            <p style="margin-top:16px;font-size:.9rem;color:var(--muted)">
+              بتتابع من هنا كمان:
+              <a href="https://github.com/Mohamed-Elbana456" style="color:var(--gold-soft);border-bottom:1px solid rgba(212,175,55,.35)">التحديثات على <span class="lat">GitHub</span></a>
+            </p>
+          </div>
+          <div>
+            <form id="wl" novalidate>
+              <div class="field">
+                <label for="name">اسمك</label>
+                <input id="name" name="name" type="text" autocomplete="name" placeholder="اسمك إيه؟" required>
+              </div>
+              <div class="field">
+                <label for="email">إيميل أو رقم واتساب</label>
+                <input id="email" name="email" type="text" inputmode="email" autocomplete="email" placeholder="عشان نوصلك أول ما نفتح" required>
+              </div>
+              <div class="field">
+                <label for="want">إيه أول حاجة عايز ترفعها؟ <span style="color:var(--muted)">(اختياري)</span></label>
+                <textarea id="want" name="want" placeholder="مشروع بايثون، موقع لاندنج، بوت..."></textarea>
+              </div>
+              <button class="btn btn-gold" type="submit">سجّل اهتمامك</button>
+              <p class="form-note">
+                الفورم ده جزء من النسخة اللي قيد الإنشاء: لسه مش متوصل بسيرفر، فمفيش بيانات بتتسجل أو بتتبعت لحد ما نفتح.
+              </p>
+              <div class="done" id="done" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span class="brand-name">مرفأ <span class="lat" style="font-size:.66rem;letter-spacing:.2em;color:var(--gold)">MARFA</span></span>
+    <span>قيد الإنشاء · بُني في مصر · <span id="yr" class="lat">2026</span></span>
+    <span><a href="https://github.com/Mohamed-Elbana456" rel="noopener">GitHub</a></span>
+  </div>
+</footer>
+
+<script>
+document.documentElement.classList.add('js');
+(function(){
+  var y=document.getElementById('yr');
+  if(y) y.textContent=new Date().getFullYear();
+
+  var els=document.querySelectorAll('.reveal');
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(list){
+      list.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+    },{rootMargin:'0px 0px -8% 0px',threshold:0.08});
+    els.forEach(function(el,i){ el.style.transitionDelay=Math.min(i%6,4)*40+'ms'; io.observe(el); });
+  } else {
+    els.forEach(function(el){ el.classList.add('in'); });
+  }
+
+  var form=document.getElementById('wl');
+  var done=document.getElementById('done');
+  if(form){
+    form.addEventListener('submit',function(ev){
+      ev.preventDefault();
+      var n=form.name.value.trim(), m=form.email.value.trim(), w=form.want.value.trim();
+      if(!n||!m){
+        done.className='done show';
+        done.style.borderColor='rgba(212,175,55,.4)';
+        done.style.background='rgba(212,175,55,.08)';
+        done.style.color='#F0E2BC';
+        done.textContent='اكتب اسمك وطريقة توصلك الأول، وبعدها ابعت.';
+        return;
+      }
+      done.style.borderColor='rgba(95,191,154,.35)';
+      done.style.background='rgba(95,191,154,.08)';
+      done.style.color='#CDEBDD';
+      done.className='done show';
+      done.textContent='تمام يا '+n+'. الفورم لسه مش متوصل بسيرفر، فمفيش حاجة اتبعتت ولا اتسجلت — ده جزء من النسخة اللي قيد الإنشاء. أول ما نفتح، هتلاقي نفس المكان ده شغال.';
+      form.reset();
+    });
+  }
+})();
+</script>
+</body>
+</html>
