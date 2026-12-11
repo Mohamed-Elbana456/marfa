@@ -1136,6 +1136,17 @@ module.exports = function createPlatform(opts) {
   async function serveDeploy(deploy, project, req, res, prefix) {
     const rest = req.url.slice(prefix.length) || '/';
     const target = rest.startsWith('/') ? rest : `/${rest}`;
+
+    // Every redeploy of MARFA itself wipes the build directory. Rebuilding the
+    // same commit here keeps a link that worked working, instead of answering
+    // "not running" until somebody presses Deploy.
+    const buildDir = path.join(dataDir, 'builds', deploy.id);
+    if (!fs.existsSync(buildDir) && deploy.commit && /^[0-9a-f]{7,40}$/i.test(deploy.commit)) {
+      bus.append(deploy.id, 'build directory is gone after a restart; rebuilding the same commit', 'sys');
+      const rebuilt = await engine.run(project, { commit: deploy.commit, message: deploy.message, reason: 'rebuild after a restart' });
+      if (rebuilt && rebuilt.status === 'live') deploy = rebuilt;
+    }
+
     if (deploy.kind === 'node') {
       touch(deploy.id);
       let rec = runner.running.get(deploy.id);
