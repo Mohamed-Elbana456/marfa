@@ -767,11 +767,22 @@ class Engine {
           this.log(deploy.id, 'install failed on a lifecycle script (exit 127); retrying with --ignore-scripts', 'sys');
           await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
         }
-        if (hasBuild) await this.exec(deploy, dir, buildCmd, env, BUILD_TIMEOUT_MS);
+        if (hasBuild) {
+          // A custom build command that starts with an install is already covered
+          // by the install above, which has the lifecycle-script retry.
+          const parts = String(buildCmd).split('&&').map((s) => s.trim()).filter(Boolean);
+          if (parts.length && /^npm\s+(install|ci)\b/.test(parts[0])) parts.shift();
+          if (parts.length) await this.exec(deploy, dir, parts.join(' && '), env, BUILD_TIMEOUT_MS);
+        }
       } else if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
         deploy.status = 'building';
         this.store.save();
-        await this.exec(deploy, dir, 'python3 -m pip install --user -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
+        try {
+          await this.exec(deploy, dir, 'python3 -m pip install --user --break-system-packages -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
+        } catch (pipErr) {
+          this.log(deploy.id, 'pip refused a user install; trying a virtualenv', 'sys');
+          await this.exec(deploy, dir, 'python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
+        }
       }
 
       // ----- pick the output directory -----
