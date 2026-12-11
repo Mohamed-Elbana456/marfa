@@ -444,8 +444,11 @@ const providers = {
 
 // ---------- routes ----------
 
-function startAuth(req, res, providerName) {
+// opts.connect asks for repo access instead of plain sign-in: same OAuth app,
+// one extra scope, so the user approves once and MARFA can read his repos.
+function startAuth(req, res, providerName, opts) {
   const p = providers[providerName];
+  const connect = Boolean(opts && opts.connect) && providerName === 'github';
   if (!p.clientId() || !p.clientSecret()) {
     return html(res, 500, `<h1>${providerName} sign-in is not configured</h1><p>Missing ${providerName.toUpperCase()}_CLIENT_ID / _CLIENT_SECRET environment variables.</p>`);
   }
@@ -454,14 +457,15 @@ function startAuth(req, res, providerName) {
   const params = new URLSearchParams({
     client_id: p.clientId(),
     redirect_uri: redirectUri,
-    scope: p.scope,
+    scope: connect ? 'read:user repo' : p.scope,
     state,
   });
   if (providerName === 'google') {
     params.set('response_type', 'code');
     params.set('prompt', 'select_account');
   }
-  redirect(res, `${p.authorizeUrl}?${params}`, [cookie('marfa_state', state, 600)]);
+  const cookies = [cookie('marfa_state', state, 600), cookie('marfa_connect', connect ? '1' : '', connect ? 600 : 0)];
+  redirect(res, `${p.authorizeUrl}?${params}`, cookies);
 }
 
 async function finishAuth(req, res, providerName, query) {
@@ -496,6 +500,30 @@ async function finishAuth(req, res, providerName, query) {
       return html(res, 502, `<h1>Token exchange failed</h1><pre>${JSON.stringify(tokenJson).replace(/[<>&]/g, '')}</pre>`);
     }
     const profile = await p.profile(tokenJson.access_token, tokenJson.id_token);
+    const wantsConnect = providerName === 'github' && parseCookies(req)['marfa_connect'] === '1';
+    if (wantsConnect) {
+      const session = getSession(req);
+      if (!session || !session.email) {
+        return redirect(res, '/?connect=signin-first', [cookie('marfa_state', '', 0), cookie('marfa_connect', '', 0)]);
+      }
+      let login = profile.name || '';
+      try {
+        const me = await (await fetch('https://api.github.com/user', {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'marfa-connect' },
+        })).json();
+        if (me && me.login) login = me.login;
+      } catch { /* the token is what matters */ }
+      try {
+        await platformRef.setGithubToken(session.email, {
+          token: tokenJson.access_token,
+          login,
+          scope: tokenJson.scope || 'read:user repo',
+        });
+      } catch (err) {
+        return html(res, 502, `<h1>Could not store the GitHub token</h1><pre>${String(err.message).replace(/[<>&]/g, '')}</pre><p><a href="/app.html">Back to the console</a></p>`);
+      }
+      return redirect(res, '/app.html?github=connected', [cookie('marfa_state', '', 0), cookie('marfa_connect', '', 0)]);
+    }
     try {
       linkOAuthUser(providerName, profile);
     } catch (err) {
@@ -865,6 +893,9 @@ loadFileStore();
 const mailer = require('./mailer');
 
 const platform = require('./platform')({ rootDir: __dirname, getSession });
+// finishAuth needs the platform store to keep the GitHub token; it is defined
+// after the OAuth handlers, so hold the instance here.
+const platformRef = platform;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE_URL);
@@ -962,6 +993,7 @@ const server = http.createServer(async (req, res) => {
     return redirect(res, '/', [cookie('marfa_session', '', 0)]);
   }
   if (p === '/auth/github') return startAuth(req, res, 'github');
+  if (p === '/auth/github/connect') return startAuth(req, res, 'github', { connect: true });
   if (p === '/auth/google') return startAuth(req, res, 'google');
   if (p === '/auth/github/callback') return finishAuth(req, res, 'github', url.searchParams);
   if (p === '/auth/google/callback') return finishAuth(req, res, 'google', url.searchParams);
