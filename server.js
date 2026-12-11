@@ -650,9 +650,220 @@ function serveStatic(res, urlPath) {
   });
 }
 
+
+// ---------- password reset by email ----------
+// A reset link carries the account email plus a random secret. Only the SHA-256 of
+// the secret is stored, with a one hour expiry, and it is cleared once used.
+const RESET_TTL_MS = 60 * 60 * 1000;
+
+function sha256(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('base64url');
+}
+
+function makeResetToken(email) {
+  const secret = crypto.randomBytes(32).toString('base64url');
+  return {
+    token: `${Buffer.from(email, 'utf8').toString('base64url')}.${secret}`,
+    hash: sha256(secret),
+  };
+}
+
+function parseResetToken(token) {
+  if (typeof token !== 'string') return null;
+  const dot = token.indexOf('.');
+  if (dot < 1) return null;
+  try {
+    const email = Buffer.from(token.slice(0, dot), 'base64url').toString('utf8');
+    return { email: normalizeEmail(email), secret: token.slice(dot + 1) };
+  } catch (err) {
+    return null;
+  }
+}
+
+async function handleForgot(req, res) {
+  if (!sameOriginPost(req)) return json(res, 415, { error: 'unsupported_media_type' });
+  const answer = () => json(res, 200, { ok: true });
+  if (tooManyAttempts(req)) return answer();
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return json(res, err.status || 400, { error: 'invalid_body' });
+  }
+  const email = normalizeEmail(body.email);
+  if (!validEmail(email)) return answer();
+
+  let user;
+  try {
+    user = await storeGetUser(email);
+  } catch (err) {
+    console.error(err.message);
+    return answer();
+  }
+  const cred = user && user.providers && user.providers.password;
+  if (!user || !cred) return answer();
+
+  const { token, hash } = makeResetToken(user.email);
+  cred.reset = { hash, expiresAt: Date.now() + RESET_TTL_MS };
+  user.providers.password = cred;
+  user.updatedAt = new Date().toISOString();
+  try {
+    await storeSaveUser(user);
+  } catch (err) {
+    console.error(err.message);
+    return answer();
+  }
+
+  if (!mailer.configured()) {
+    console.error('mail: Gmail env vars are not configured, reset link not sent');
+    return answer();
+  }
+  const link = `${BASE_URL}/reset?token=${encodeURIComponent(token)}`;
+  const text = [
+    'مرحباً،',
+    '',
+    'وصلنا طلب لإعادة تعيين كلمة المرور لحسابك في MARFA.',
+    'افتح الرابط التالي خلال ساعة واحدة لتعيين كلمة مرور جديدة:',
+    '',
+    link,
+    '',
+    'لو ما طلبتش تغيير كلمة المرور، تجاهل الرسالة دي وكلمة المرور هتفضل زي ما هي.',
+    '',
+    'فريق MARFA',
+  ].join('\n');
+  const sending = mailer
+    .send({ to: user.email, subject: 'إعادة تعيين كلمة المرور — MARFA', text })
+    .catch((err) => console.error(`mail: ${err.message}`));
+  answer();
+  await sending;
+  return undefined;
+}
+
+function resetPage(token, message) {
+  const value = String(token || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>كلمة مرور جديدة — MARFA</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; margin: 0; background: #0f1115; color: #e8ecf1; }
+  main { max-width: 420px; margin: 8vh auto; padding: 28px; background: #161a21; border-radius: 16px; }
+  h1 { font-size: 22px; margin: 0 0 18px; }
+  label { display: block; font-size: 14px; margin: 14px 0 6px; }
+  input[type=password] { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2a3140; background: #0f1115; color: #e8ecf1; font-size: 16px; box-sizing: border-box; }
+  button { margin-top: 20px; width: 100%; padding: 13px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  p.note { font-size: 14px; color: #9aa4b2; line-height: 1.7; }
+  p.error { color: #f87171; font-size: 14px; min-height: 20px; }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<main>
+  <h1>تعيين كلمة مرور جديدة</h1>
+  <p class="note">اكتب كلمة المرور الجديدة لحسابك في MARFA. لازم تكون 8 حروف على الأقل.</p>
+  <form id="reset-form">
+    <input type="hidden" name="token" value="${value}">
+    <label for="password">كلمة المرور الجديدة</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+    <label for="confirm">تأكيد كلمة المرور</label>
+    <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+    <button type="submit" id="submit">حفظ كلمة المرور</button>
+    <p class="error" id="error">${message || ''}</p>
+  </form>
+  <p class="note">بعد الحفظ هتتسجل دخول تلقائياً، وأي جلسة قديمة هتتوقف. <a href="/">الصفحة الرئيسية</a></p>
+</main>
+<script>
+  const form = document.getElementById('reset-form');
+  const errorBox = document.getElementById('error');
+  const button = document.getElementById('submit');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    errorBox.textContent = '';
+    const password = form.password.value;
+    if (password !== form.confirm.value) { errorBox.textContent = 'كلمتا المرور غير متطابقتين.'; return; }
+    button.disabled = true;
+    try {
+      const res = await fetch('/api/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: form.token.value, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) { window.location.href = '/app.html'; return; }
+      const map = { invalid_token: 'الرابط غير صالح أو مستخدم من قبل.', expired_token: 'الرابط انتهت صلاحيته، اطلب رابط جديد.', weak_password: 'كلمة المرور قصيرة.', invalid_password: 'كلمة المرور غير مقبولة.', too_many_attempts: 'محاولات كثيرة، جرّب بعد شوية.' };
+      errorBox.textContent = map[data.error] || 'تعذر حفظ كلمة المرور، جرّب تاني.';
+    } catch (err) {
+      errorBox.textContent = 'تعذر الاتصال بالسيرفر، جرّب تاني.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>`;
+}
+
+async function handleReset(req, res) {
+  if (!sameOriginPost(req)) return json(res, 415, { error: 'unsupported_media_type' });
+  if (tooManyAttempts(req)) return json(res, 429, { error: 'too_many_attempts' });
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return json(res, err.status || 400, { error: 'invalid_body' });
+  }
+  const token = typeof body.token === 'string' ? body.token : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < PASSWORD_MIN) return json(res, 400, { error: 'weak_password', min: PASSWORD_MIN });
+  if (password.length > PASSWORD_MAX) return json(res, 400, { error: 'invalid_password' });
+
+  const parsed = parseResetToken(token);
+  if (!parsed) return json(res, 400, { error: 'invalid_token' });
+
+  let user;
+  try {
+    user = await storeGetUser(parsed.email);
+  } catch (err) {
+    console.error(err.message);
+    return json(res, 503, { error: 'storage_unavailable' });
+  }
+  const cred = user && user.providers && user.providers.password;
+  if (!user || !cred || !cred.reset) {
+    noteFailedAttempt(req);
+    return json(res, 400, { error: 'invalid_token' });
+  }
+  if (!(Number(cred.reset.expiresAt) > Date.now())) {
+    return json(res, 400, { error: 'expired_token' });
+  }
+  if (cred.reset.hash !== sha256(parsed.secret)) {
+    noteFailedAttempt(req);
+    return json(res, 400, { error: 'invalid_token' });
+  }
+
+  const nextEpoch = passwordEpoch(user) + 1;
+  user.providers.password = { ...hashPassword(password), epoch: nextEpoch };
+  user.updatedAt = new Date().toISOString();
+  try {
+    await storeSaveUser(user);
+  } catch (err) {
+    console.error(err.message);
+    return json(res, 503, { error: 'storage_unavailable' });
+  }
+  clearAttempts(req);
+  console.log(`accounts: password reset by email for ${parsed.email} (epoch ${nextEpoch})`);
+  return json(res, 200, { ok: true, email: user.email },
+    [sessionCookie({ provider: 'email', sub: user.id, name: user.name, email: user.email, ep: nextEpoch })]);
+}
+
 loadFileStore();
 
 // The deploy platform (projects, builds, live logs, env vars, rollbacks).
+const mailer = require('./mailer');
+
 const platform = require('./platform')({ rootDir: __dirname, getSession });
 
 const server = http.createServer(async (req, res) => {
@@ -733,6 +944,19 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/signin') {
     if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
     return handleSignin(req, res);
+  }
+  if (p === '/api/forgot') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    return handleForgot(req, res);
+  }
+  if (p === '/api/reset') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    return handleReset(req, res);
+  }
+  if (p === '/reset') {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' });
+    const token = url.searchParams.get('token') || '';
+    return html(res, 200, resetPage(token));
   }
   if (p === '/logout') {
     return redirect(res, '/', [cookie('marfa_session', '', 0)]);
