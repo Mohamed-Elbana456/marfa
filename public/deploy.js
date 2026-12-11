@@ -303,7 +303,8 @@
       var id = target.getAttribute('data-rollback');
       var p = current();
       if (!p) return;
-      if (!confirm(t('rollbackConfirm') + ' ' + (id.slice(0, 8)) + '?')) return;
+      // No confirm here: the row already names the commit, and every deploy
+      // stays in the list, so rolling back is one press and always reversible.
       target.disabled = true;
       api('/api/projects/' + p.id + '/rollback', { method: 'POST', body: JSON.stringify({ deployId: id }) })
         .then(function (body) { switchPane('logs'); openLog(body.deployId, true); load(); })
