@@ -110,6 +110,18 @@ var STR = {
   dmCopy: ['انسخ', 'Copy'],
   dmCopied: ['اتنسخ.', 'Copied.'],
   dmNote: ['الدومين المخصص لسه مش متاح. اللينك ده هو اللي بيشتغل دلوقتي.', 'Custom domains are not wired yet. This link is what works today.'],
+  dmCustom: ['دومين مخصص', 'Custom domain'],
+  dmAdd: ['أضف دومين', 'Add domain'],
+  dmAddHint: ['اكتب الدومين من غير https، مثال: app.mydomain.com. بعدين اعمل CNAME لـ {t}.', 'Enter the domain without https, e.g. app.mydomain.com. Then point a CNAME at {t}.'],
+  dmCheck: ['افحص', 'Check'],
+  dmDelete: ['امسح', 'Remove'],
+  dmPending: ['مستني DNS', 'Waiting for DNS'],
+  dmActive: ['شغال', 'Active'],
+  dmTarget: ['وجّه الدومين على', 'Point it at'],
+  dmNone: ['مفيش دومين مخصص على المشروع ده.', 'No custom domain on this project.'],
+  dmAdded: ['الدومين اتضاف. اعمل CNAME وبعدين اضغط فحص.', 'Domain added. Add the CNAME, then press Check.'],
+  dmCheckOk: ['الدومين بقى شغال.', 'Domain is live.'],
+  dmCheckNo: ['لسه مش موجه على مرفأ.', 'It does not point at MARFA yet.'],
 
   stTitle: ['التخزين', 'Storage'],
   stSub: ['مساحة السيرفر اللي الملفات والبناءات بتتخزن عليها.', 'The server disk that holds files and builds.'],
@@ -975,6 +987,21 @@ function cronRender(id, data) {
   });
 }
 
+function domainRows(p) {
+  var list = p.domains || [];
+  if (!list.length) return '<div class="empty-inline">' + t('dmNone') + '</div>';
+  return list.map(function (d) {
+    var active = d.status === 'active';
+    return '<div class="row" data-domain="' + esc(d.host) + '">' +
+      '<i class="dot ' + (active ? 'live' : 'idle') + '" aria-hidden="true"></i>' +
+      '<span class="grow"><span class="t mono" style="font-size:12.5px">' + esc(d.host) + '</span>' +
+      '<span class="s">' + (active ? t('dmActive') : t('dmPending')) + (d.note ? ' · ' + esc(d.note) : '') + '</span></span>' +
+      '<button class="btn ghost sm" data-dm-check="' + esc(d.host) + '">' + t('dmCheck') + '</button>' +
+      '<button class="btn danger sm" data-dm-del="' + esc(d.host) + '">' + t('dmDelete') + '</button>' +
+      '</div>';
+  }).join('');
+}
+
 function projectSettings(id) {
   var p = projectById(id);
   if (!p) return;
@@ -991,6 +1018,13 @@ function projectSettings(id) {
       '</div>';
   }).join('') : '<div class="empty-inline">' + t('envNone') + '</div>';
   var html = '' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('dmCustom') + '</h2></div>' +
+      '<div class="rows">' + domainRows(p) + '</div>' +
+      '<div class="card-b" style="border-top:1px solid var(--line)">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="dm-host" class="mono-input" type="text" placeholder="app.mydomain.com" autocomplete="off" spellcheck="false">' +
+        '<button class="btn ghost sm" id="dm-add">' + t('dmAdd') + '</button></div>' +
+        '<div class="hint">' + t('dmAddHint', { t: window.location.host }) + '</div>' +
+        '<div class="msg" id="dm-msg"></div></div></div>' +
     '<div class="field"><label for="s-name">' + t('name') + '</label><input id="s-name" type="text" value="' + esc(p.name) + '"></div>' +
     '<div class="grid-2">' +
       '<div class="field"><label for="s-branch">' + t('branch') + '</label><input id="s-branch" class="mono-input" type="text" value="' + esc(p.branch) + '"></div>' +
@@ -1017,6 +1051,7 @@ function projectSettings(id) {
       '</div><div style="margin-top:10px"><button class="btn ghost sm" id="env-add">' + t('add') + '</button></div>' +
       '<div class="msg" id="env-msg"></div></div></div>';
   openDrawer(p.name + ' · ' + t('pSettings'), html);
+  wireDomains(id);
 
   el('s-save').addEventListener('click', function () {
     var msg = el('s-msg');
@@ -1044,6 +1079,48 @@ function projectSettings(id) {
       .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
   });
 }
+function domainAction(id, host, kind) {
+  var path = '/api/projects/' + id + '/domains';
+  if (kind === 'add') {
+    return api(path, { method: 'POST', body: { host: host } });
+  }
+  if (kind === 'check') {
+    return api(path + '/check', { method: 'POST', body: { host: host } });
+  }
+  return api(path + '/delete', { method: 'POST', body: { host: host } });
+}
+function wireDomains(id) {
+  var add = el('dm-add');
+  if (!add) return;
+  add.addEventListener('click', function () {
+    var host = el('dm-host').value.trim();
+    var msg = el('dm-msg');
+    if (!host) { msg.className = 'msg err'; msg.textContent = t('dmAdd'); return; }
+    domainAction(id, host, 'add')
+      .then(function () { toast(t('dmAdded')); return load().then(function () { projectSettings(id); }); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+  el('drawerBody').querySelectorAll('[data-dm-check]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      domainAction(id, btn.getAttribute('data-dm-check'), 'check')
+        .then(function (res) {
+          var entry = res && res.domain;
+          toast(entry && entry.status === 'active' ? t('dmCheckOk') : t('dmCheckNo'));
+          return load().then(function () { projectSettings(id); });
+        })
+        .catch(function (e) { btn.disabled = false; toast((e && e.message) || t('err')); });
+    });
+  });
+  el('drawerBody').querySelectorAll('[data-dm-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      domainAction(id, btn.getAttribute('data-dm-del'), 'delete')
+        .then(function () { return load().then(function () { projectSettings(id); }); })
+        .catch(function (e) { toast((e && e.message) || t('err')); });
+    });
+  });
+}
+
 function deleteEnv(id, key) {
   api('/api/projects/' + id + '/env', { method: 'DELETE', body: { key: key } })
     .then(function () { toast(t('envDeleted')); return load().then(function () { projectSettings(id); }); })
