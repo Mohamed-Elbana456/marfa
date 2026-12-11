@@ -614,6 +614,28 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+// A missing page gets the site's own shell instead of a bare <h1>.
+function notFound(res) {
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الصفحة مش موجودة — مرفأ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0d0d;color:#e3e3e3;
+font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;text-align:center;padding:24px}
+h1{color:#fff;font-size:1.3rem;margin:0 0 6px}
+p{margin:0;color:#8f8f8f;font-size:.9rem}
+a{display:inline-block;margin-top:18px;padding:9px 18px;border-radius:8px;background:#7e64fb;color:#fff;text-decoration:none;font-size:.85rem;font-weight:600}
+code{font-family:"IBM Plex Mono",monospace;color:#968dfa;direction:ltr;display:inline-block}
+</style></head>
+<body><main><h1>الصفحة مش موجودة</h1>
+<p>الرابط مالوش صفحة هنا.</p>
+<a href="/">رجوع للصفحة الرئيسية</a></main></body></html>`);
+}
+
 function serveStatic(res, urlPath) {
   const rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, '');
   const full = path.join(PUBLIC_DIR, rel);
@@ -622,7 +644,7 @@ function serveStatic(res, urlPath) {
     return html(res, 403, '<h1>Forbidden</h1>');
   }
   fs.readFile(full, (err, data) => {
-    if (err) return html(res, 404, '<h1>Not found</h1><p><a href="/">Home</a></p>');
+    if (err) return notFound(res);
     res.writeHead(200, { 'Content-Type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream' });
     res.end(data);
   });
