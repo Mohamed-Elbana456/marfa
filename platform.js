@@ -956,8 +956,9 @@ async function putUploadObject(store, deployId, files) {
       headers: { apikey: store.sbKey, Authorization: "Bearer " + store.sbKey, "Content-Type": "application/json", "x-upsert": "true" },
       body,
     });
-    return res.ok;
-  } catch (err) { return false; }
+    if (!res.ok) { const t = await res.text().catch(() => ''); globalThis.__uploadStoreError = 'store ' + res.status + ' ' + t.slice(0, 180); return false; }
+    return true;
+  } catch (err) { globalThis.__uploadStoreError = String(err.message).slice(0, 180); return false; }
 }
 
 async function restoreUploadObject(store, dataDir, deploy) {
@@ -1663,7 +1664,7 @@ module.exports = function createPlatform(opts) {
         project.activeDeployId = deploy.id;
         store.save();
         try { addEvent('deploy_ok', project, 'uploaded ' + clean.length + ' files and went live'); } catch (e) { /* best effort */ }
-        json(res, 201, { deploy: deploy, url: deploy.url, files: clean.length, bytes: total });
+        json(res, 201, { deploy: deploy, url: deploy.url, files: clean.length, bytes: total, stored: kept, storeError: globalThis.__uploadStoreError || null });
         return true;
       }
 
@@ -1965,7 +1966,7 @@ module.exports = function createPlatform(opts) {
     const base = path.join(dataDir, 'builds', deploy.id, deploy.outDir === '.' ? '' : deploy.outDir || '');
     if (deploy.kind === 'static' && deploy.remote && !fs.existsSync(path.join(base, 'index.html'))) {
       const ok = await restoreUploadObject(store, dataDir, deploy);
-      bus.append(deploy.id, ok ? 'restored this upload from storage after a restart' : 'could not restore this upload from storage', ok ? 'sys' : 'err');
+      bus.append(deploy.id, ok ? 'restored this upload from storage after a restart' : 'could not restore this upload from storage: ' + String(globalThis.__uploadStoreError || 'no copy found'), ok ? 'sys' : 'err');
     }
     serveFrom(base, target, res);
   }
