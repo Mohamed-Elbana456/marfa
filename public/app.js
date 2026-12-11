@@ -300,6 +300,10 @@ function tt(ar){
 var state=window.MARFA_state, save=window.MARFA_save;
 
 var panel=document.querySelector(".win-main");
+/* The sidebar, the search box and the + New button live outside .win-main,
+   inside the .win shell. Scope those lookups to the shell so they actually
+   get their handlers attached. */
+var shell=document.querySelector(".win")||document;
 if(!panel){ initSignup(); return; }
 
 function q(s,c){ return (c||panel).querySelector(s); }
@@ -326,7 +330,7 @@ qa(".tab").forEach(function(b){
 /* ---------- settings sub-nav ---------- */
 var cards=qa("[data-card]");
 function setActive(id){
-  qa("[data-goto]").forEach(function(b){ b.classList.toggle("on",b.getAttribute("data-goto")===id); });
+  qa("[data-goto]",shell).forEach(function(b){ b.classList.toggle("on",b.getAttribute("data-goto")===id); });
 }
 function currentCard(){
   var best=cards.length?cards[0].getAttribute("data-card"):null, top=1e9;
@@ -336,7 +340,7 @@ function currentCard(){
   });
   return best;
 }
-qa("[data-goto]").forEach(function(b){
+qa("[data-goto]",shell).forEach(function(b){
   b.addEventListener("click",function(){
     var id=this.getAttribute("data-goto");
     showView("settings");
@@ -493,7 +497,7 @@ function reveal(row,btn){
 }
 
 /* ---------- workspace nav ---------- */
-qa("[data-nav]").forEach(function(b){
+qa("[data-nav]",shell).forEach(function(b){
   b.addEventListener("click",function(){
     window.MARFA_notice(b,tt("الموقع ده واجهة بس: مفيش سيرفر ولا نشر حقيقي ورا البانل."));
   });
@@ -586,7 +590,7 @@ function render(){
 window.MARFA_render=render;
 
 /* ---------- search ---------- */
-var sInput=panel.querySelector("[data-search]");
+var sInput=shell.querySelector("[data-search]");
 function emptyEl(){
   var e=panel.querySelector(".search-empty");
   if(!e){
@@ -627,8 +631,8 @@ if(sInput){
 }
 
 /* ---------- + New menu ---------- */
-var newBtn=panel.querySelector("[data-new]");
-var newMenu=panel.querySelector("[data-newmenu]");
+var newBtn=shell.querySelector("[data-new]");
+var newMenu=shell.querySelector("[data-newmenu]");
 if(newBtn&&newMenu){
   newBtn.addEventListener("click",function(e){
     e.stopPropagation();
@@ -675,8 +679,8 @@ function initSession(){
       av.title=(d.provider==="google")?"Google":"GitHub";
       av.setAttribute("data-provider",d.provider||"");
     }
-    var n=document.getElementById("s-name"); if(n) n.textContent=name;
-    var m=document.getElementById("s-mail"); if(m) m.textContent=mail;
+    var n=document.getElementById("s-name"); if(n){ n.textContent=name; n.title=name; }
+    var m=document.getElementById("s-mail"); if(m){ m.textContent=mail; m.title=mail; }
     box.hidden=false; box.classList.add("on");
     // Signed in, the two header buttons (sign in / start now) are noise.
     var acts=document.querySelectorAll(".bar-actions > a.btn");
