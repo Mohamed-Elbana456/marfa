@@ -28,6 +28,56 @@ const PORT_SPAN = 40;
 const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
+const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024 };
+
+// Minimal zip reader: central directory, stored and deflated entries. Enough
+// for a site archive, no dependency and no disk write until it validates.
+function unzipEntries(buf) {
+  let eocd = -1;
+  const floor = Math.max(0, buf.length - 66000);
+  for (let i = buf.length - 22; i >= floor; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('that file is not a zip archive');
+  const count = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  const out = [];
+  for (let n = 0; n < count && off + 46 <= buf.length; n++) {
+    if (buf.readUInt32LE(off) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(off + 10);
+    const compSize = buf.readUInt32LE(off + 20);
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extraLen = buf.readUInt16LE(off + 30);
+    const commentLen = buf.readUInt16LE(off + 32);
+    const localOff = buf.readUInt32LE(off + 42);
+    const name = buf.toString('utf8', off + 46, off + 46 + nameLen);
+    off += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/')) continue;
+    if (localOff + 30 > buf.length) continue;
+    const lNameLen = buf.readUInt16LE(localOff + 26);
+    const lExtraLen = buf.readUInt16LE(localOff + 28);
+    const start = localOff + 30 + lNameLen + lExtraLen;
+    const raw = buf.subarray(start, start + compSize);
+    let content = null;
+    try {
+      if (method === 0) content = Buffer.from(raw);
+      else if (method === 8) content = zlib.inflateRawSync(raw);
+    } catch (e) { content = null; }
+    if (content) out.push({ path: name, content });
+  }
+  return out;
+}
+
+function safeRelative(input) {
+  const raw = String(input || '').replace(/\\/g, '/').trim();
+  if (!raw || raw.length > 200) return null;
+  if (raw.startsWith('/') || /^[a-zA-Z]:/.test(raw)) return null;
+  const parts = raw.split('/').filter((piece) => piece && piece !== '.');
+  if (!parts.length || parts.some((piece) => piece === '..')) return null;
+  if (parts[0] === '__MACOSX') return null;
+  return parts.join('/');
+}
+
 const EVENT_LIMIT = 200;
 
 function dayKey(d) {
@@ -1253,6 +1303,21 @@ module.exports = function createPlatform(opts) {
     return null;
   }
 
+  function readRawBody(req, limit) {
+    return new Promise((resolve) => {
+      const chunks = [];
+      let size = 0;
+      let over = false;
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) { over = true; req.destroy(); resolve(null); return; }
+        chunks.push(chunk);
+      });
+      req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
+      req.on('error', () => resolve(null));
+    });
+  }
+
   function systemView() {
     let disk = null;
     try {
@@ -1404,8 +1469,8 @@ module.exports = function createPlatform(opts) {
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
 
       // A database or a scheduled job is a project with no repo and no deploy.
-      if (body.kind === 'database' || body.kind === 'cron') {
-        const wanted = String(body.name || '').trim() || (body.kind === 'database' ? 'database' : 'job');
+      if (body.kind === 'database' || body.kind === 'cron' || body.kind === 'upload') {
+        const wanted = String(body.name || '').trim() || (body.kind === 'database' ? 'database' : body.kind === 'upload' ? 'site' : 'job');
         let slug = slugify(wanted);
         if (!slug) slug = body.kind === 'database' ? 'database' : 'job';
         if (store.data.projects.some((x) => x.slug === slug)) slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
@@ -1416,6 +1481,8 @@ module.exports = function createPlatform(opts) {
         };
         if (body.kind === 'database') {
           project.tables = [];
+        } else if (body.kind === 'upload') {
+          project.autoRestart = false;
         } else {
           const command = String(body.command || '').trim().slice(0, 500);
           const schedule = String(body.schedule || '').trim();
@@ -1460,15 +1527,70 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
-    const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons|domains)(?:\/([a-z]+))?$/);
+    const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons|domains|upload)(?:\/([a-z]+))?$/);
     if (dataRoute) {
       const project = engine.project(dataRoute[1]);
       if (!project) { json(res, 404, { error: 'no such project' }); return true; }
       const area = dataRoute[2];
       const action = dataRoute[3] || '';
       let body = {};
-      if (method === 'POST') {
+      if (method === 'POST' && area !== 'upload') {
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      }
+
+      if (area === 'upload' && method === 'POST') {
+        if (project.kind !== 'upload') { json(res, 400, { error: 'this project does not take uploads' }); return true; }
+        let entries = [];
+        const ctype = String(req.headers['content-type'] || '');
+        if (ctype.indexOf('application/zip') >= 0 || ctype.indexOf('application/octet-stream') >= 0) {
+          const buf = await readRawBody(req, UPLOAD_LIMITS.zipBytes);
+          if (!buf) { json(res, 413, { error: 'the archive is larger than 8 MB' }); return true; }
+          try { entries = unzipEntries(buf); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        } else {
+          let body;
+          try { body = await readBody(req); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
+          const files = Array.isArray(body.files) ? body.files : [];
+          entries = files.map((f) => ({ path: f.path, content: Buffer.from(String(f.data || ''), 'base64') }));
+        }
+        if (!entries.length) { json(res, 400, { error: 'the upload had no files' }); return true; }
+        if (entries.length > UPLOAD_LIMITS.files) { json(res, 400, { error: 'too many files, the limit is ' + UPLOAD_LIMITS.files }); return true; }
+        let total = 0;
+        const clean = [];
+        for (const entry of entries) {
+          const rel = safeRelative(entry.path);
+          if (!rel) continue;
+          total += entry.content.length;
+          if (total > UPLOAD_LIMITS.bytes) { json(res, 413, { error: 'the upload is larger than 2 MB' }); return true; }
+          clean.push({ path: rel, content: entry.content });
+        }
+        if (!clean.length) { json(res, 400, { error: 'no usable files in that upload' }); return true; }
+        if (!clean.some((f) => /^index\.html?$/i.test(f.path))) { json(res, 400, { error: 'the site needs an index.html at the top level' }); return true; }
+
+        const deployId = rid('d');
+        const dir = path.join(dataDir, 'builds', deployId);
+        fs.mkdirSync(dir, { recursive: true });
+        for (const file of clean) {
+          const target = path.join(dir, file.path);
+          if (!target.startsWith(dir + path.sep)) continue;
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          fs.writeFileSync(target, file.content);
+        }
+        const deploy = {
+          id: deployId, commit: null, message: 'uploaded ' + clean.length + ' files',
+          status: 'live', reason: 'static upload', kind: 'static',
+          startedAt: nowIso(), finishedAt: nowIso(), error: null,
+          url: '/p/' + project.slug + '/', port: null, outDir: '',
+        };
+        for (const other of project.deploys) {
+          if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
+        }
+        project.deploys.unshift(deploy);
+        project.deploys = project.deploys.slice(0, 30);
+        project.activeDeployId = deploy.id;
+        store.save();
+        try { addEvent('deploy_ok', project, 'uploaded ' + clean.length + ' files and went live'); } catch (e) { /* best effort */ }
+        json(res, 201, { deploy: deploy, url: deploy.url, files: clean.length, bytes: total });
+        return true;
       }
 
       if (area === 'db') {
