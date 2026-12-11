@@ -1423,7 +1423,7 @@ module.exports = function createPlatform(opts) {
     const projMatch = p.match(/^\/p\/([a-z0-9-]+)(\/.*)?$/);
     if (projMatch) {
       const project = store.data.projects.find((x) => x.slug === projMatch[1]);
-      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (!project) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(notFoundPage()); return true; }
       if (!projMatch[2]) { res.writeHead(302, { Location: `/p/${project.slug}/` }); res.end(); return true; }
       const deploy = project.deploys.find((d) => d.id === project.activeDeployId);
       if (!deploy) { json(res, 503, { error: 'no active deploy', hint: 'press Deploy' }); return true; }
