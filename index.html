@@ -50,7 +50,7 @@ h1,h2,h3,h4{margin:0;color:var(--cream);font-weight:700;line-height:1.28;letter-
 p{margin:0}
 .lat{font-family:var(--fl);direction:ltr;unicode-bidi:isolate;display:inline-block}
 .wrap{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:var(--pad)}
-.gold{background:linear-gradient(100deg,var(--gold-soft),var(--gold) 45%,var(--gold-deep));-webkit-background-clip:text;background-clip:text;color:transparent}
+.gold{background:linear-gradient(100deg,var(--gold-soft),var(--gold) 45%,var(--gold-deep));-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
 
 /* ---------- skip + focus ---------- */
 .skip{position:absolute;inset-inline-start:-9999px;top:0;background:var(--gold);color:#101010;padding:10px 16px;border-radius:0 0 12px 12px;z-index:99}
@@ -69,7 +69,7 @@ header{
 .mark{width:34px;height:34px;flex:0 0 auto;border-radius:10px;background:linear-gradient(160deg,var(--navy-3),var(--navy));border:1px solid var(--line);display:grid;place-items:center}
 .brand-name{font-size:1.16rem;font-weight:700;color:var(--cream);line-height:1}
 .brand-sub{display:block;font-family:var(--fl);font-size:.62rem;letter-spacing:.22em;color:var(--gold);margin-top:5px;font-weight:600}
-.nav-links{display:none;gap:26px;font-size:.94rem;color:var(--body)}
+.nav-links{display:none;gap:32px;font-size:.94rem;color:var(--body)}
 .nav-links a:hover{color:var(--gold-soft)}
 .nav-cta{display:none}
 @media (min-width:900px){
@@ -195,6 +195,7 @@ h2{font-size:clamp(1.5rem,4.2vw,2.35rem);line-height:1.32}
 .cmp{border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.008))}
 .cmp-head,.cmp-row{display:grid;grid-template-columns:1fr 1fr;gap:0}
 .cmp-head{background:rgba(212,175,55,.06);border-bottom:1px solid var(--line)}
+.cmp-head .cmp-cell:first-child{grid-column:1/-1;padding-bottom:4px}
 .cmp-row{border-bottom:1px solid rgba(255,255,255,.05)}
 .cmp-row:last-child{border-bottom:0}
 .cmp-label{grid-column:1/-1;padding:14px 18px 4px;font-size:.86rem;color:var(--muted)}
@@ -209,6 +210,7 @@ h2{font-size:clamp(1.5rem,4.2vw,2.35rem);line-height:1.32}
   .cmp-label{grid-column:auto;padding:16px 18px;font-size:.95rem;color:var(--body);align-self:center}
   .cmp-cell{padding:16px 18px}
   .cmp-head .cmp-cell{padding:16px 18px}
+  .cmp-head .cmp-cell:first-child{grid-column:auto;padding-bottom:16px}
 }
 .cmp-foot{padding:16px 18px;font-size:.82rem;color:var(--muted);border-top:1px solid var(--line-soft);background:rgba(255,255,255,.015);line-height:1.9}
 
