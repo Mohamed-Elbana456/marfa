@@ -917,6 +917,73 @@ const SERVE_MIME = {
   '.pdf': 'application/pdf', '.wasm': 'application/wasm', '.map': 'application/json; charset=utf-8',
 };
 
+function notFoundPage() {
+  return [
+    "<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">",
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
+    "<title>404 - الصفحة مش موجودة / Page not found</title><style>",
+    ":root{color-scheme:light dark}",
+    "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#FFFFFF;color:#111111;",
+    "font-family:Inter,system-ui,-apple-system,\"Segoe UI\",sans-serif;padding:24px}",
+    ".card{width:min(520px,100%);background:#F4F4F5;border:1px solid #E5E5E5;border-radius:12px;padding:28px}",
+    ".code{font-family:\"JetBrains Mono\",ui-monospace,monospace;font-size:13px;color:#52525B;letter-spacing:.08em}",
+    "h1{font-size:22px;font-weight:600;margin:10px 0 8px}",
+    "p{margin:0 0 6px;color:#52525B;line-height:1.7;font-size:14px}",
+    ".en{direction:ltr;text-align:left;margin-top:14px;padding-top:14px;border-top:1px solid #E5E5E5}",
+    "a.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 18px;margin-top:18px;",
+    "border-radius:8px;background:#111111;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:500}",
+    "@media (prefers-color-scheme:dark){body{background:#0A0A0A;color:#FFFFFF}",
+    ".card{background:#171717;border-color:#262626}.code,p{color:#A1A1AA}",
+    ".en{border-color:#262626}a.btn{background:#FFFFFF;color:#0A0A0A}}",
+    "</style></head><body><div class=\"card\">",
+    "<div class=\"code\">404</div>",
+    "<h1>الصفحة مش موجودة في النشر ده</h1>",
+    "<p>الرابط اللي فتحته مش موجود في النسخة اللي شغالة دلوقتي. يمكن الرابط قديم، أو الملف اتشال في نشر أحدث.</p>",
+    "<div class=\"en\"><h1>Page not found</h1>",
+    "<p>This address is not part of the deploy that is live right now. The link may be old, or the file was removed in a newer deploy.</p></div>",
+    "<a class=\"btn\" href=\"/\">ارجع للموقع · Back to marfa</a>",
+    "</div></body></html>"
+  ].join("");
+}
+
+async function putUploadObject(store, deployId, files) {
+  if (!store || !store.remote) return false;
+  try {
+    await store.ensureBucket();
+    const body = JSON.stringify({ files: files.map((f) => ({ path: f.path, data: f.content.toString("base64") })) });
+    const res = await fetch(store.sbUrl + "/storage/v1/object/" + store.bucket + "/uploads/" + deployId + ".json", {
+      method: "POST",
+      headers: { apikey: store.sbKey, Authorization: "Bearer " + store.sbKey, "Content-Type": "application/json", "x-upsert": "true" },
+      body,
+    });
+    return res.ok;
+  } catch (err) { return false; }
+}
+
+async function restoreUploadObject(store, dataDir, deploy) {
+  if (!store || !store.remote) return false;
+  try {
+    const res = await fetch(store.sbUrl + "/storage/v1/object/" + store.bucket + "/uploads/" + deploy.id + ".json", {
+      headers: { apikey: store.sbKey, Authorization: "Bearer " + store.sbKey },
+    });
+    if (!res.ok) return false;
+    const parsed = await res.json();
+    const files = Array.isArray(parsed.files) ? parsed.files : [];
+    if (!files.length) return false;
+    const dir = path.join(dataDir, "builds", deploy.id);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const file of files) {
+      const rel = safeRelative(file.path);
+      if (!rel) continue;
+      const target = path.join(dir, rel);
+      if (!target.startsWith(dir + path.sep)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, Buffer.from(String(file.data || ""), "base64"));
+    }
+    return true;
+  } catch (err) { return false; }
+}
+
 function serveFrom(baseDir, urlPath, res) {
   let rel;
   try { rel = decodeURIComponent(urlPath.split('?')[0]); } catch { rel = urlPath; }
@@ -934,7 +1001,7 @@ function serveFrom(baseDir, urlPath, res) {
     if (err || !stat.isFile()) {
       if (!path.extname(rel)) return serveFrom(baseDir, 'index.html', res);
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h1>404</h1><p>Not found in this deploy.</p>');
+      res.end(notFoundPage());
       return;
     }
     const ext = path.extname(full).toLowerCase();
@@ -1581,11 +1648,12 @@ module.exports = function createPlatform(opts) {
           fs.mkdirSync(path.dirname(target), { recursive: true });
           fs.writeFileSync(target, file.content);
         }
+        const kept = await putUploadObject(store, deployId, clean);
         const deploy = {
           id: deployId, commit: null, message: 'uploaded ' + clean.length + ' files',
           status: 'live', reason: 'static upload', kind: 'static',
           startedAt: nowIso(), finishedAt: nowIso(), error: null,
-          url: '/p/' + project.slug + '/', port: null, outDir: '',
+          url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
         };
         for (const other of project.deploys) {
           if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
@@ -1895,6 +1963,10 @@ module.exports = function createPlatform(opts) {
       return;
     }
     const base = path.join(dataDir, 'builds', deploy.id, deploy.outDir === '.' ? '' : deploy.outDir || '');
+    if (deploy.kind === 'static' && deploy.remote && !fs.existsSync(path.join(base, 'index.html'))) {
+      const ok = await restoreUploadObject(store, dataDir, deploy);
+      bus.append(deploy.id, ok ? 'restored this upload from storage after a restart' : 'could not restore this upload from storage', ok ? 'sys' : 'err');
+    }
     serveFrom(base, target, res);
   }
 
