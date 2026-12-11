@@ -774,7 +774,7 @@ class Engine {
         deploy.status = 'building';
         this.store.save();
         const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
-        const install = lock ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund';
+        const install = lock ? 'npm ci --no-audit --no-fund --include=dev' : 'npm install --no-audit --no-fund --include=dev';
         try {
           await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
         } catch (installErr) {
@@ -880,7 +880,7 @@ class Engine {
       this.log(deploy.id, `$ ${cmd}`, 'cmd');
       const child = spawn('/bin/sh', ['-lc', cmd], {
         cwd,
-        env: { ...process.env, ...env, CI: '1', NODE_ENV: 'production', npm_config_fund: 'false', npm_config_audit: 'false' },
+        env: { ...process.env, ...env, CI: '1', NODE_ENV: 'development', npm_config_fund: 'false', npm_config_audit: 'false' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const timer = setTimeout(() => {
