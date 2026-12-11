@@ -71,6 +71,10 @@ var STR = {
   ghPrivate: ['خاص', 'private'],
   ghPublic: ['عام', 'public'],
   ghBranches: ['الفروع', 'Branches'],
+  ghConnectedAs: ['متوصل بـ', 'Connected as'],
+  ghSearch: ['ابحث في ريبوهاتك', 'Search your repos'],
+  ghNoRepos: ['مفيش ريبوهات بالاسم ده.', 'No repos match that.'],
+  ghPickHint: ['دوس على ريبو، وهنجيب فروعه.', 'Pick a repo and we read its branches.'],
   chooseType: ['تعمل إيه؟', 'What are you creating?'],
   chooseTypeSub: ['اختار النوع، وبعدها باقي التفاصيل.', 'Pick a type, then the rest of the details.'],
   search: ['ابحث في المشاريع', 'Search projects'],
@@ -1042,6 +1046,12 @@ function githubModal() {
     '<div class="field"><label for="g-repo">' + t('ghRepo') + '</label>' +
       '<input id="g-repo" class="mono-input" type="text" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">' +
       '<div class="hint">' + t('ghRepoHint') + '</div></div>' +
+    '<div id="g-repos-wrap" hidden>' +
+      '<div class="field"><label for="g-search">' + t('ghSearch') + '</label>' +
+        '<input id="g-search" type="text" autocomplete="off" placeholder="' + t('ghSearch') + '"></div>' +
+      '<div class="hint" style="margin-bottom:6px">' + t('ghPickHint') + '</div>' +
+      '<div id="g-repos"></div>' +
+    '</div>' +
     '<div id="g-result"></div>' +
     '<div class="msg" id="g-msg"></div>';
   openModal(t('ghTitle'), body,
@@ -1054,8 +1064,14 @@ function githubModal() {
   // instructions above it are what actually gets him there.
   api('/api/github/status').then(function (s) {
     var box = el('g-connect');
-    if (box && s && s.oauthConfigured) {
-      box.innerHTML = '<a class="btn primary sm" href="/auth/github">' + t('ghConnectGo') + '</a>';
+    if (!box) return;
+    if (s && s.connected) {
+      box.innerHTML = '<span class="tag">' + esc(s.login || 'GitHub') + '</span> ' + t('ghConnectedAs') + ' GitHub';
+      el('g-repos-wrap').hidden = false;
+      loadGithubRepos('');
+      el('g-search').addEventListener('input', function (e) { loadGithubRepos(e.target.value.trim()); });
+    } else if (s && s.oauthConfigured) {
+      box.innerHTML = '<a class="btn primary sm" href="/auth/github/connect">' + t('ghConnectGo') + '</a>';
     }
   }).catch(function () { /* the instructions still stand */ });
 }
@@ -1120,6 +1136,26 @@ function checkGithubRepo() {
     el('g-result').innerHTML = '';
     msg.className = 'msg err';
     msg.textContent = (err && err.message) || t('err');
+  });
+}
+
+function loadGithubRepos(q) {
+  var box = el('g-repos');
+  if (!box) return;
+  api('/api/github/repos?q=' + encodeURIComponent(q || '')).then(function (r) {
+    if (!r.repos.length) {
+      box.innerHTML = '<div class="empty-inline">' + t('ghNoRepos') + '</div>';
+      return;
+    }
+    box.innerHTML = '<div class="rows">' + r.repos.map(function (p) {
+      return '<button class="row" type="button" data-act="gh-pick" data-repo="' + esc(p.repoUrl) + '">' +
+        '<span class="grow"><span class="t ltr">' + esc(p.fullName) + '</span>' +
+        (p.private ? ' <span class="tag">' + t('ghPrivate') + '</span>' : '') +
+        (p.description ? '<span class="s"> ' + esc(p.description) + '</span>' : '') +
+        '</span></button>';
+    }).join('') + '</div>';
+  }).catch(function (err) {
+    box.innerHTML = '<div class="empty-inline">' + esc((err && err.message) || t('err')) + '</div>';
   });
 }
 
@@ -1796,6 +1832,12 @@ document.addEventListener('click', function (e) {
     var act = target.getAttribute('data-act');
     if (act === 'new') { closeAllMenus(); typeChooser(); return; }
     if (act === 'new-web') { closeAllMenus(); createModal('web'); return; }
+    if (act === 'gh-pick') {
+      var repoUrl = target.getAttribute('data-repo');
+      var input = el('g-repo');
+      if (input) { input.value = repoUrl; checkGithubRepo(); }
+      return;
+    }
     if (act === 'new-kind') {
       createModal(target.getAttribute('data-kind'));
       return;
