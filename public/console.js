@@ -11,6 +11,52 @@ var STR = {
   storage: ['التخزين', 'Storage'],
   analytics: ['التحليلات', 'Analytics'],
   settings: ['الإعدادات', 'Settings'],
+  logs: ['السجلات', 'Logs'],
+  integrations: ['التكاملات', 'Integrations'],
+  docs: ['الدليل', 'Docs'],
+  status: ['الحالة', 'Status'],
+  profile: ['الحساب', 'Profile'],
+  tokens: ['مفاتيح الـ API', 'API tokens'],
+  notifications: ['الإشعارات', 'Notifications'],
+  noNotifications: ['مفيش إشعارات لسه.', 'No notifications yet.'],
+  feedback: ['اقتراح أو مشكلة', 'Feedback'],
+  feedbackHint: ['اكتب اللي عايز تقوله عن مرفأ. بيوصل لينا مباشرة.', 'Tell us anything about MARFA. It comes straight to us.'],
+  feedbackSend: ['ابعت', 'Send'],
+  feedbackSent: ['وصلنا. شكراً.', 'Got it, thank you.'],
+  filterAll: ['الكل', 'All'],
+  filterLive: ['شغال', 'Live'],
+  filterBuilding: ['بيتبني', 'Building'],
+  filterFailed: ['فشل', 'Failed'],
+  sortNewest: ['الأحدث', 'Newest'],
+  sortOldest: ['الأقدم', 'Oldest'],
+  sortName: ['الاسم', 'Name'],
+  palette: ['ابحث في المشاريع والدومينات', 'Search projects and domains'],
+  paletteEmpty: ['اكتب اسم مشروع أو دومين.', 'Type a project or domain name.'],
+  logsTitle: ['السجلات', 'Logs'],
+  logsSub: ['سجلات النشر والمهام في مكان واحد.', 'Deploy and job logs in one place.'],
+  logsSearch: ['ابحث في السجلات', 'Search logs'],
+  intTitle: ['التكاملات', 'Integrations'],
+  intSub: ['اللي متوصل فعلاً بحسابك.', 'What is actually connected to your account.'],
+  intGithub: ['GitHub', 'GitHub'],
+  intGoogle: ['Google', 'Google'],
+  intEmail: ['إيميل وكلمة مرور', 'Email and password'],
+  intToken: ['مفتاح GitHub للسيرفر', 'GitHub token for the server'],
+  intConnected: ['متوصل', 'Connected'],
+  intNot: ['مش متوصل', 'Not connected'],
+  docTitle: ['الدليل', 'Docs'],
+  docSub: ['كل خطوة في مرفأ مكتوبة هنا.', 'Every step in MARFA, written down.'],
+  statusTitle: ['الحالة', 'Status'],
+  statusSub: ['حالة السيرفر ومشاريعك دلوقتي.', 'The server and your projects, right now.'],
+  statusUp: ['شغال', 'Operational'],
+  statusStore: ['التخزين', 'Store'],
+  tokensTitle: ['مفاتيح الـ API', 'API tokens'],
+  tokensSub: ['مفتاح واحد بينشر مشروع من الترمنال أو من CI.', 'One key deploys a project from a terminal or CI.'],
+  tokenNew: ['مفتاح جديد', 'New token'],
+  tokenName: ['اسم المفتاح', 'Token name'],
+  tokenOnce: ['المفتاح ده بيظهر مرة واحدة. انسخه دلوقتي.', 'This key is shown once. Copy it now.'],
+  tokenRevoke: ['الغي', 'Revoke'],
+  tokenNone: ['مفيش مفاتيح.', 'No tokens.'],
+  tokenHint: ['الاستخدام: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy', 'Use: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy'],
   newProject: ['مشروع جديد', 'New Project'],
   chooseType: ['تعمل إيه؟', 'What are you creating?'],
   chooseTypeSub: ['اختار النوع، وبعدها باقي التفاصيل.', 'Pick a type, then the rest of the details.'],
@@ -265,9 +311,9 @@ function duration(a, b) {
 
 /* ---------- state ---------- */
 
-var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null };
+var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null, filter: 'all', sort: 'newest', events: [], logQuery: '' };
 
-var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'settings'];
+var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'logs', 'integrations', 'docs', 'status', 'settings'];
 
 var STATUS_CLASS = {
   live: 'live', building: 'building', queued: 'building', cloning: 'building', starting: 'building', restarting: 'building',
@@ -401,9 +447,18 @@ function renderProjects() {
   }
   var q = state.query.trim().toLowerCase();
   var list = state.projects.filter(function (p) {
+    if (state.filter !== 'all') {
+      var st = projectStatus(p);
+      if (state.filter === 'live' && st !== 'live') return false;
+      if (state.filter === 'failed' && !(st === 'failed' || st === 'crashed')) return false;
+      if (state.filter === 'building' && !(st === 'building' || st === 'queued' || st === 'cloning' || st === 'starting')) return false;
+    }
     if (!q) return true;
     return (p.name + ' ' + p.slug + ' ' + p.repo).toLowerCase().indexOf(q) >= 0;
   });
+  if (state.sort === 'name') list = list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+  else if (state.sort === 'oldest') list = list.slice().sort(function (a, b) { return new Date(a.createdAt || 0) - new Date(b.createdAt || 0); });
+  else list = list.slice().sort(function (a, b) { return new Date(b.createdAt || 0) - new Date(a.createdAt || 0); });
   var rows = list.map(function (p) {
     var url = absolute(p.url);
     return '<tr data-project="' + esc(p.id) + '">' +
@@ -423,9 +478,26 @@ function renderProjects() {
       '</tr>';
   }).join('');
   v.innerHTML = pageHead(t('prTitle'), t('prSub'), '<button class="btn primary sm" data-act="new">' + t('newProject') + '</button>') +
+    '<div class="toolbar">' +
+      '<div class="chips-row">' +
+        ['all', 'live', 'building', 'failed'].map(function (f) {
+          return '<button class="fchip' + (state.filter === f ? ' on' : '') + '" data-filter="' + f + '">' + t('filter' + f.charAt(0).toUpperCase() + f.slice(1)) + '</button>';
+        }).join('') +
+      '</div>' +
+      '<select id="sortSel" class="sortsel">' +
+        '<option value="newest"' + (state.sort === 'newest' ? ' selected' : '') + '>' + t('sortNewest') + '</option>' +
+        '<option value="oldest"' + (state.sort === 'oldest' ? ' selected' : '') + '>' + t('sortOldest') + '</option>' +
+        '<option value="name"' + (state.sort === 'name' ? ' selected' : '') + '>' + t('sortName') + '</option>' +
+      '</select>' +
+    '</div>' +
     '<div class="card"><div class="table-wrap"><table><thead><tr>' +
       '<th>' + t('colName') + '</th><th>' + t('colDomain') + '</th><th>' + t('colStatus') + '</th><th>' + t('colUpdated') + '</th><th></th>' +
     '</tr></thead><tbody>' + (rows || '<tr><td colspan="5"><div class="empty-inline">' + t('searchNone') + '</div></td></tr>') + '</tbody></table></div></div>';
+  var sortSel = el('sortSel');
+  if (sortSel) sortSel.addEventListener('change', function () { state.sort = sortSel.value; renderProjects(); });
+  v.querySelectorAll('[data-filter]').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.filter = btn.getAttribute('data-filter'); renderProjects(); });
+  });
 }
 
 function renderDeployments() {
@@ -538,6 +610,185 @@ function renderAnalytics() {
     '</div></div>';
 }
 
+function renderLogsView() {
+  var v = el('view-logs');
+  var all = allDeploys();
+  var q = (state.logQuery || '').toLowerCase();
+  var rows = all.filter(function (r) {
+    if (!q) return true;
+    return (r.project.name + ' ' + (r.deploy.message || '') + ' ' + (r.deploy.reason || '') + ' ' + (r.deploy.commit || '')).toLowerCase().indexOf(q) >= 0;
+  }).slice(0, 80).map(function (r) {
+    var d = r.deploy;
+    return '<tr>' +
+      '<td><div class="t-name">' + esc(r.project.name) + '</div><div class="t-sub ltr">' + esc((d.commit || '').slice(0, 7) || '—') + '</div></td>' +
+      '<td class="ltr mono" style="font-size:12px">' + esc(d.message || d.reason || '—') + '</td>' +
+      '<td>' + statusCell(d.status) + '</td>' +
+      '<td class="t-nowrap"><span class="note">' + esc(ago(d.startedAt)) + '</span></td>' +
+      '<td><button class="btn ghost sm" data-act="logs" data-deploy="' + esc(d.id) + '" data-project="' + esc(r.project.id) + '">' + t('colLog') + '</button></td>' +
+      '</tr>';
+  }).join('');
+  var cronRows = [];
+  state.projects.forEach(function (p) {
+    (p.crons || []).forEach(function (c) {
+      (c.runs || []).slice(0, 3).forEach(function (run) {
+        cronRows.push('<tr><td><div class="t-name">' + esc(p.name) + '</div><div class="t-sub">' + esc(c.name) + '</div></td>' +
+          '<td><span class="status"><i class="dot ' + (run.status === 'ok' ? 'live' : 'failed') + '"></i>' + esc(run.status === 'ok' ? t('cronOk') : t('cronFailed')) + '</span></td>' +
+          '<td class="t-nowrap"><span class="note">' + esc(ago(run.at)) + '</span></td>' +
+          '<td class="mono ltr" style="font-size:11.5px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(run.output || '').slice(0, 160)) + '</td></tr>');
+      });
+    });
+  });
+  v.innerHTML = pageHead(t('logsTitle'), t('logsSub'),
+      '<input id="logSearch" class="mono-input" type="search" placeholder="' + t('logsSearch') + '" value="' + esc(state.logQuery || '') + '" style="max-width:240px">') +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('deployments') + '</h2></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>' + t('colProject') + '</th><th>' + t('colCommit') + '</th><th>' + t('colStatus') + '</th><th>' + t('colStarted') + '</th><th></th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5"><div class="empty-inline">' + t('noDeploys') + '</div></td></tr>') + '</tbody></table></div></div>' +
+    '<div class="card"><div class="card-h"><h2>' + t('cronKind') + '</h2></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>' + t('colProject') + '</th><th>' + t('colStatus') + '</th><th>' + t('colStarted') + '</th><th>' + t('cronOutput') + '</th></tr></thead><tbody>' +
+      (cronRows.join('') || '<tr><td colspan="4"><div class="empty-inline">' + t('cronNone') + '</div></td></tr>') + '</tbody></table></div></div>';
+  var input = el('logSearch');
+  if (input) input.addEventListener('input', function () { state.logQuery = input.value; renderLogsView(); });
+}
+
+function renderIntegrations() {
+  var v = el('view-integrations');
+  var me = state.me || {};
+  var sys = state.system || {};
+  var prov = me.provider === 'github' ? t('intGithub') : me.provider === 'google' ? t('intGoogle') : t('intEmail');
+  function row(name, ok, detail) {
+    return '<div class="row"><i class="dot ' + (ok ? 'live' : 'idle') + '" aria-hidden="true"></i>' +
+      '<span class="grow"><span class="t">' + esc(name) + '</span><span class="s"> ' + esc(detail || '') + '</span></span>' +
+      '<span class="note">' + (ok ? t('intConnected') : t('intNot')) + '</span></div>';
+  }
+  v.innerHTML = pageHead(t('intTitle'), t('intSub')) +
+    '<div class="card"><div class="rows">' +
+      row(prov, true, me.email || '') +
+      row(t('intToken'), Boolean(sys.tokenConfigured), sys.tokenConfigured ? 'GITHUB_TOKEN' : '') +
+      row(t('storeWhere'), Boolean(sys.store && sys.store.where), sys.store ? sys.store.where : '') +
+    '</div></div>';
+}
+
+function renderDocs() {
+  var v = el('view-docs');
+  var ar = lang !== 'en';
+  var sections = ar ? [
+    ['من الريبو للينك', 'اربط ريبو GitHub من زرار مشروع جديد، اختار البرانش، وسيب أمر البناء فاضي لو المشروع فيه package.json. مرفأ بيقرأ المشروع ويقترح الأمر لوحده.'],
+    ['المتغيّرات', 'من إعدادات المشروع ← متغيّرات البيئة. القيم بتتخزن مع المشروع وبتوصل للتطبيق وقت التشغيل، وبتتخفي في الشاشة لحد ما تنسخها.'],
+    ['السجلات', 'كل نشر بيسجل كل سطر. من صفحة النشر اضغط السجل، وبيتفتح مباشر. نفس السجل متاح من صفحة السجلات.'],
+    ['قاعدة بيانات', 'مشروع قاعدة البيانات بياخد جداول وأعمدة وصفوف، والحدود مكتوبة جوه الشاشة. البيانات بتتخزن مع الحساب.'],
+    ['مهام مجدولة', 'مشروع المهمة بياخد جدولة بخمس خانات وأمر شل. بيتنفذ على السيرفر، وكل تشغيل بيتسجل بمخرجاته، وتقدر تشغله بإيدك.'],
+    ['الدومين', 'ضيف الدومين في إعدادات المشروع، واعمل CNAME على ' + window.location.host + '، وبعدين اضغط فحص. الحالة بتتغير لشغال لما الـ DNS يظبط.'],
+    ['النشر من الترمنال', 'اعمل مفتاح API من الإعدادات، وبعدين POST على /api/hooks/deploy مع هيدر Authorization: Bearer <key>.'],
+    ['الرجوع لنسخة قديمة', 'كل نشر محفوظ. من قائمة النشر جنب المشروع اختار انشر تاني، أو من صفحة النشر ارجع لنسخة بعينها.']
+  ] : [
+    ['From repo to link', 'Connect a GitHub repo from New Project, pick the branch, and leave the build command empty when the repo has a package.json. MARFA reads the project and works it out.'],
+    ['Variables', 'Project settings, then Environment. Values are stored with the project, reach the app at runtime, and stay masked on screen until you copy them.'],
+    ['Logs', 'Every deploy records every line. Press Log from the deploy row and it streams live. The same history is on the Logs page.'],
+    ['Database', 'A database project has tables, columns and rows, with the limits printed on the screen. The data is stored with the account.'],
+    ['Scheduled jobs', 'A job project has a five-field schedule and a shell command. It runs on the server, every run is logged with its output, and you can trigger one by hand.'],
+    ['Domains', 'Add the domain in project settings, point a CNAME at ' + window.location.host + ', then press Check. It flips to active when DNS agrees.'],
+    ['Deploy from a terminal', 'Create an API token in Settings, then POST to /api/hooks/deploy with an Authorization: Bearer <key> header.'],
+    ['Rolling back', 'Every deploy is kept. Use Redeploy from the project menu, or roll back to a specific deploy from the Deployments page.']
+  ];
+  v.innerHTML = pageHead(t('docTitle'), t('docSub')) +
+    sections.map(function (s) {
+      return '<div class="card" style="margin-bottom:12px"><div class="card-b"><h3 style="font-size:14px;margin-bottom:6px">' + esc(s[0]) + '</h3><p class="note">' + esc(s[1]) + '</p></div></div>';
+    }).join('');
+}
+
+function renderStatus() {
+  var v = el('view-status');
+  var sys = state.system || {};
+  var rows = state.projects.map(function (p) {
+    var st = p.kind === 'database' || p.kind === 'cron' ? 'idle' : projectStatus(p);
+    return '<div class="row"><i class="dot ' + dotClass(st) + '" aria-hidden="true"></i>' +
+      '<span class="grow"><span class="t">' + esc(p.name) + '</span><span class="s"> ' + esc(p.kind === 'database' ? t('dbKind') : p.kind === 'cron' ? t('cronKind') : p.repo.replace('https://github.com/', '')) + '</span></span>' +
+      '<span class="note">' + esc(statusLabel(st)) + '</span></div>';
+  }).join('');
+  v.innerHTML = pageHead(t('statusTitle'), t('statusSub')) +
+    '<div class="card" style="margin-bottom:14px"><div class="rows">' +
+      '<div class="row"><i class="dot live" aria-hidden="true"></i><span class="grow"><span class="t">' + esc(window.location.host) + '</span><span class="s"> ' + esc(sys.node || '') + '</span></span><span class="note">' + t('statusUp') + '</span></div>' +
+      '<div class="row"><i class="dot ' + (sys.store && sys.store.where ? 'live' : 'idle') + '" aria-hidden="true"></i><span class="grow"><span class="t">' + t('statusStore') + '</span><span class="s"> ' + esc((sys.store && sys.store.where) || '—') + '</span></span><span class="note">' + esc(sys.uptimeSeconds ? ago(new Date(Date.now() - sys.uptimeSeconds * 1000).toISOString()) : '') + '</span></div>' +
+    '</div></div>' +
+    '<div class="card"><div class="card-h"><h2>' + t('projects') + '</h2></div><div class="rows">' + (rows || '<div class="empty-inline">' + t('emptyTitle') + '</div>') + '</div></div>';
+}
+
+/* ---------- notifications, palette, feedback ---------- */
+
+function loadEvents() {
+  return api('/api/events').then(function (res) {
+    state.events = (res && res.events) || [];
+    var seen = Number(localStorage.getItem('marfa.eventsSeen') || 0);
+    var fresh = state.events.filter(function (e) { return new Date(e.at).getTime() > seen; }).length;
+    var dot = el('bellDot');
+    if (dot) dot.hidden = fresh === 0;
+    return state.events;
+  }).catch(function () { return []; });
+}
+function toggleNotifications(force) {
+  var menu = el('accountMenu');
+  if (force === false) { menu.hidden = true; return; }
+  var list = state.events.length ? state.events.map(function (e) {
+    var ok = e.kind === 'deploy_ok';
+    return '<div class="row" style="padding:9px 10px"><i class="dot ' + (ok ? 'live' : 'failed') + '"></i>' +
+      '<span class="grow"><span class="t" style="font-size:12.5px">' + esc(e.projectName || '') + '</span>' +
+      '<span class="s"> ' + esc(e.message || '') + '</span></span>' +
+      '<span class="note" style="font-size:10.5px">' + esc(ago(e.at)) + '</span></div>';
+  }).join('') : '<div class="empty-inline">' + t('noNotifications') + '</div>';
+  openModal(t('notifications'), '<div class="rows" style="max-height:60vh;overflow:auto">' + list + '</div>',
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>');
+  try { localStorage.setItem('marfa.eventsSeen', String(Date.now())); } catch (e) {}
+  el('bellDot').hidden = true;
+}
+function feedbackModal() {
+  openModal(t('feedback'),
+    '<p class="note" style="margin-bottom:12px">' + t('feedbackHint') + '</p>' +
+    '<textarea id="fb-text" rows="5" style="width:100%;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:#fff;font-family:inherit;font-size:13.5px;resize:vertical"></textarea>' +
+    '<div class="msg" id="fb-msg"></div>',
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn primary" id="fb-send">' + t('feedbackSend') + '</button>');
+  el('fb-send').addEventListener('click', function () {
+    var text = el('fb-text').value.trim();
+    var msg = el('fb-msg');
+    if (!text) { msg.className = 'msg err'; msg.textContent = t('feedback'); return; }
+    api('/api/feedback', { method: 'POST', body: { text: text } })
+      .then(function () { closeModal(); toast(t('feedbackSent')); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+}
+function palette() {
+  var domains = [];
+  state.projects.forEach(function (p) {
+    (p.domains || []).forEach(function (d) { domains.push({ label: d.host, kind: t('dmCustom'), project: p }); });
+  });
+  openModal(t('palette'),
+    '<input id="pal-input" class="mono-input" type="search" placeholder="' + t('palette') + '" autocomplete="off">' +
+    '<div id="pal-list" class="rows" style="margin-top:10px;max-height:50vh;overflow:auto"></div>',
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>');
+  var input = el('pal-input');
+  var list = el('pal-list');
+  function paint() {
+    var q = input.value.trim().toLowerCase();
+    var items = state.projects.map(function (p) { return { label: p.name, kind: t('projects'), project: p }; }).concat(domains);
+    var hits = items.filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) >= 0; }).slice(0, 12);
+    list.innerHTML = hits.length ? hits.map(function (it, i) {
+      return '<button class="row" style="text-align:start;background:transparent;border:0;color:#fff;cursor:pointer;width:100%" data-pick="' + i + '">' +
+        '<span class="grow"><span class="t">' + esc(it.label) + '</span><span class="s"> ' + esc(it.kind) + '</span></span></button>';
+    }).join('') : '<div class="empty-inline">' + t('paletteEmpty') + '</div>';
+    list.querySelectorAll('[data-pick]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var it = hits[Number(btn.getAttribute('data-pick'))];
+        closeModal();
+        window.location.hash = '#/projects';
+        setTimeout(function () { projectSettings(it.project.id); }, 200);
+      });
+    });
+  }
+  input.addEventListener('input', paint);
+  paint();
+  input.focus();
+}
+
 function renderSettings() {
   var v = el('view-settings');
   var me = state.me || {};
@@ -555,10 +806,51 @@ function renderSettings() {
       '<button class="btn ghost sm" data-act="lang" data-lang="ar"' + (lang === 'ar' ? ' disabled' : '') + '>العربية</button> ' +
       '<button class="btn ghost sm" data-act="lang" data-lang="en"' + (lang === 'en' ? ' disabled' : '') + '>English</button>' +
     '</div></div>' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('tokensTitle') + '</h2></div><div class="card-b">' +
+      '<p class="note" style="margin-bottom:10px">' + t('tokensSub') + '</p>' +
+      '<div class="rows" id="tokenRows"><div class="empty-inline">' + t('tokenNone') + '</div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input id="tok-name" class="mono-input" type="text" placeholder="' + t('tokenName') + '" autocomplete="off" style="max-width:240px">' +
+      '<button class="btn ghost sm" id="tok-add">' + t('tokenNew') + '</button></div>' +
+      '<div class="msg" id="tok-msg"></div>' +
+      '<div class="hint mono" style="margin-top:10px;direction:ltr">' + t('tokenHint', { h: window.location.host }) + '</div></div></div>' +
     '<div class="card"><div class="card-h"><h2>' + t('signOut') + '</h2></div><div class="card-b">' +
       '<p class="note" style="margin-bottom:12px">' + t('seProjectsNote') + '</p>' +
       '<a class="btn ghost sm" href="/logout">' + t('signOut') + '</a>' +
     '</div></div>';
+  wireTokens();
+}
+
+function wireTokens() {
+  var add = el('tok-add');
+  if (!add) return;
+  function paint(list) {
+    var box = el('tokenRows');
+    box.innerHTML = list.length ? list.map(function (tk) {
+      return '<div class="row"><span class="grow"><span class="t mono" style="font-size:12.5px">' + esc(tk.name) + '</span>' +
+        '<span class="s"> ' + esc(tk.lastUsedAt ? t('cronLastRun') + ': ' + ago(tk.lastUsedAt) : t('cronNever')) + '</span></span>' +
+        '<button class="btn danger sm" data-revoke="' + esc(tk.id) + '">' + t('tokenRevoke') + '</button></div>';
+    }).join('') : '<div class="empty-inline">' + t('tokenNone') + '</div>';
+    box.querySelectorAll('[data-revoke]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        api('/api/tokens/delete', { method: 'POST', body: { id: btn.getAttribute('data-revoke') } })
+          .then(function () { return api('/api/tokens'); })
+          .then(function (res) { paint(res.tokens || []); })
+          .catch(function (e) { toast((e && e.message) || t('err')); });
+      });
+    });
+  }
+  api('/api/tokens').then(function (res) { paint(res.tokens || []); }).catch(function () {});
+  add.addEventListener('click', function () {
+    var name = el('tok-name').value.trim() || 'token';
+    api('/api/tokens', { method: 'POST', body: { name: name } })
+      .then(function (res) {
+        var msg = el('tok-msg');
+        msg.className = 'msg ok';
+        msg.innerHTML = esc(t('tokenOnce')) + '<br><code class="mono" style="direction:ltr;display:block;margin-top:6px;word-break:break-all">' + esc(res.token) + '</code>';
+        return api('/api/tokens').then(function (r) { paint(r.tokens || []); });
+      })
+      .catch(function (e) { var msg = el('tok-msg'); msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
 }
 
 function render() {
@@ -578,6 +870,10 @@ function render() {
   else if (state.view === 'domains') renderDomains();
   else if (state.view === 'storage') renderStorage();
   else if (state.view === 'analytics') renderAnalytics();
+  else if (state.view === 'logs') renderLogsView();
+  else if (state.view === 'integrations') renderIntegrations();
+  else if (state.view === 'docs') renderDocs();
+  else if (state.view === 'status') renderStatus();
   else renderSettings();
   document.title = t(state.view) + ' — مرفأ';
 }
@@ -1190,6 +1486,7 @@ function load() {
     el('sideMail').textContent = me.email || '—';
     el('acctProv').textContent = me.provider === 'github' ? 'GitHub' : me.provider === 'google' ? 'Google' : (me.provider || '—');
     render();
+    loadEvents();
     return state;
   }).catch(function (err) {
     if (err && err.message === 'unauthorized') return;
@@ -1260,6 +1557,14 @@ el('overlay').addEventListener('click', function () { if (!el('modal').hidden) c
 el('modalX').addEventListener('click', closeModal);
 el('drawerX').addEventListener('click', closeDrawer);
 el('langBtn').addEventListener('click', function () { applyLang(lang === 'en' ? 'ar' : 'en'); });
+el('bellBtn').addEventListener('click', function (e) { e.stopPropagation(); toggleNotifications(); });
+el('feedbackBtn').addEventListener('click', function (e) { e.stopPropagation(); feedbackModal(); });
+document.addEventListener('keydown', function (e) {
+  if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') {
+    e.preventDefault();
+    palette();
+  }
+});
 el('newBtn').addEventListener('click', function () { typeChooser(); });
 el('searchInput').addEventListener('input', function () {
   state.query = el('searchInput').value;
