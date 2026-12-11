@@ -121,6 +121,15 @@ h1{font-size:clamp(1.12rem,4.6vw,1.32rem);text-align:center;margin:20px 0 4px;li
 .lang-sw button.on{background:var(--iris-sel);color:#fff}
 .lang-sw button:hover{color:#fff}
 html[lang="en"]{--ff:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+
+/* Touch widths only: every control at least 40px tall so it is easy to tap.
+   Nothing above 760px changes. */
+@media (max-width:760px){
+  .lang-sw button,.tab,[data-goto],.sbtn,[data-addable],.btn-sm,.bar-actions .btn,.side-item{min-height:40px}
+  .lang-sw button,.tab,[data-goto],.sbtn,[data-addable],.btn-sm{display:inline-flex;align-items:center;justify-content:center}
+  .side-item,nav.links a,.bar-actions a{display:inline-flex;align-items:center}
+  .bar-actions .btn{height:auto}
+}
 </style>
 </head>
 <body data-page="signup">

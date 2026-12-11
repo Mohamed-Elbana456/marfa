@@ -590,6 +590,33 @@ function render(){
     var v=(state.values&&state.values["domain-onsite"])||"api.onmarfa.app";
     offBtn.textContent=tt(v==="disabled"?"تفعيل":"تعطيل");
   }
+  relabelDynamic();
+}
+/* Labels built at click time by tt() keep the old language after a switch.
+   Rebuild the dynamic bits so they follow the new language. */
+function relabelDynamic(){
+  qa(".flash").forEach(function(f){ f.remove(); });
+  qa(".vres").forEach(function(v){
+    var row=v.closest(".srow"); v.remove();
+    var b=row&&row.querySelector('[data-act="verify"]');
+    if(b){ b.disabled=false; b.textContent=tt("تحقق"); }
+  });
+  qa(".srow-a.confirm").forEach(function(a){
+    var row=a.closest(".srow");
+    if(row){ undoDelete(row); askDelete(row); }
+  });
+  qa(".row-more").forEach(function(m){
+    var row=m.closest(".srow"); m.remove();
+    var b=row&&row.querySelector('[data-act="reveal"]');
+    if(b) reveal(row,b);
+  });
+  qa(".sedit").forEach(function(ed){
+    var row=ed.closest(".srow"); if(!row) return;
+    var inp=ed.querySelector("input"); var val=inp?inp.value:"";
+    closeEditor(row); openEdit(row);
+    var n=row.querySelector(".sedit input");
+    if(n&&val) n.value=val;
+  });
 }
 window.MARFA_render=render;
 

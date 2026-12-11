@@ -535,6 +535,15 @@ button.win-btn{font-family:var(--ff);cursor:pointer}
 .win-search input{width:60px;background:none;border:0;color:var(--fg-2);font-family:var(--fm);font-size:.64rem;outline:none;padding:0}
 .win-search input::placeholder{color:var(--fg-4)}
 @media (min-width:520px){.win-search input{width:88px}}
+
+/* Touch widths only: every control at least 40px tall so it is easy to tap.
+   Nothing above 760px changes. */
+@media (max-width:760px){
+  .lang-sw button,.tab,[data-goto],.sbtn,[data-addable],.btn-sm,.bar-actions .btn,.side-item{min-height:40px}
+  .lang-sw button,.tab,[data-goto],.sbtn,[data-addable],.btn-sm{display:inline-flex;align-items:center;justify-content:center}
+  .side-item,nav.links a,.bar-actions a{display:inline-flex;align-items:center}
+  .bar-actions .btn{height:auto}
+}
 </style>
 </head>
 <body data-page="index">
