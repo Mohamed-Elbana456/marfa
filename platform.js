@@ -1674,7 +1674,27 @@ module.exports = function createPlatform(opts) {
         return true;
       }
       if (infoRes.status === 403 || infoRes.status === 429) {
-        json(res, 429, { error: 'GitHub rate limit hit; wait a minute and try again' });
+        // Anonymous API calls share this server's IP and run out of quota. The git
+        // protocol has no such limit, so read the branches from there instead.
+        let heads = null;
+        try { heads = await refsFromGitProtocol(parsed.owner, parsed.repo, token); } catch { /* report below */ }
+        if (heads && Object.keys(heads).length) {
+          const names = Object.keys(heads);
+          const fallbackDefault = heads.main ? 'main' : heads.master ? 'master' : names[0];
+          json(res, 200, {
+            owner: parsed.owner,
+            repo: parsed.repo,
+            fullName: full,
+            private: false,
+            description: '',
+            defaultBranch: fallbackDefault,
+            branches: names.slice(0, 100),
+            repoUrl: `https://github.com/${full}`,
+            note: 'branches read over the git protocol because the GitHub API was rate limited',
+          });
+          return true;
+        }
+        json(res, 429, { error: 'GitHub is rate limiting this server right now; wait a minute, or set a GITHUB_TOKEN to raise the limit' });
         return true;
       }
       if (!infoRes.ok) { json(res, 502, { error: `GitHub answered ${infoRes.status}` }); return true; }
