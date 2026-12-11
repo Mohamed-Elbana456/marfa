@@ -16,6 +16,7 @@
       thCommit: 'الكوميت', thStatus: 'الحالة', thWhen: 'الوقت',
       envNote: 'المتغيّرات دي بتتحط في بيئة البناء والتشغيل. بعد ما تضيف واحد، اضغط «انشر تاني» عشان التطبيق يقراه.',
       add: 'أضف', save: 'احفظ', deleteProject: 'امسح المشروع', serverTitle: 'الخادم',
+      confirmShort: 'أكيد؟', needKey: 'اكتب اسم المتغيّر الأول.',
       startCmd: 'أمر التشغيل', buildCmd: 'أمر البناء', outDir: 'مجلد المخرجات',
       live: 'شغّال', failed: 'فشل', building: 'بيتبني', cloning: 'بيتحمّل', starting: 'بيبدأ', queued: 'في الطابور',
       stopped: 'واقف', crashed: 'وقع', superseded: 'اتبدّل', restarting: 'بيرجع', asleep: 'نايم',
@@ -43,6 +44,7 @@
       thCommit: 'Commit', thStatus: 'Status', thWhen: 'When',
       envNote: 'These go into the build and run environment. After adding one, press Redeploy so the app reads it.',
       add: 'Add', save: 'Save', deleteProject: 'Delete project', serverTitle: 'Server',
+      confirmShort: 'Sure?', needKey: 'Type the variable name first.',
       startCmd: 'Start command', buildCmd: 'Build command', outDir: 'Output dir',
       live: 'live', failed: 'failed', building: 'building', cloning: 'downloading', starting: 'starting', queued: 'queued',
       stopped: 'stopped', crashed: 'crashed', superseded: 'superseded', restarting: 'restarting', asleep: 'asleep',
@@ -69,6 +71,25 @@
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
 
+  // The dashboard keeps its state in marfa.state.v1; read and write the same
+  // key here so switching language on one page holds on the other.
+  function readLang() {
+    try {
+      var raw = JSON.parse(localStorage.getItem('marfa.state.v1') || '{}');
+      if (raw && (raw.lang === 'en' || raw.lang === 'ar')) return raw.lang;
+    } catch (e) { /* fall through */ }
+    try { return localStorage.getItem('marfa_lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
+  }
+
+  function writeLang(lang) {
+    try {
+      var raw = JSON.parse(localStorage.getItem('marfa.state.v1') || '{}') || {};
+      raw.lang = lang;
+      localStorage.setItem('marfa.state.v1', JSON.stringify(raw));
+      localStorage.setItem('marfa_lang', lang);
+    } catch (e) { /* private mode */ }
+  }
+
   function applyLang() {
     document.documentElement.lang = state.lang;
     document.documentElement.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
@@ -76,7 +97,7 @@
     for (var i = 0; i < nodes.length; i += 1) nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
     var btns = document.querySelectorAll('.lang-sw button');
     for (var j = 0; j < btns.length; j += 1) btns[j].classList.toggle('on', btns[j].getAttribute('data-lang') === state.lang);
-    try { localStorage.setItem('marfa_lang', state.lang); } catch (e) { /* private mode */ }
+    writeLang(state.lang);
     render();
   }
 
@@ -176,6 +197,23 @@
     el('sOut').value = p.outDir || '';
   }
 
+  // A second press confirms. window.confirm is dismissed silently in some
+  // browsers, which turns a destructive button into a dead one.
+  var armed = null;
+
+  function armButton(button, key, onConfirm) {
+    if (armed && armed.key === key) {
+      armed = null;
+      button.removeAttribute('data-armed');
+      onConfirm();
+      return;
+    }
+    if (armed) armed.button.removeAttribute('data-armed');
+    armed = { key: key, button: button };
+    button.setAttribute('data-armed', '1');
+    button.textContent = t('confirmShort');
+  }
+
   function renderDeploys(p) {
     var rows = p.deploys.map(function (d) {
       var actions = '<a class="btn ghost sm" href="/d/' + esc(d.id) + '/" target="_blank" rel="noopener">' + esc(t('open')) + '</a> ' +
@@ -183,6 +221,7 @@
       if (d.id !== p.activeDeployId && d.commit) {
         actions += ' <button class="btn ghost sm" data-rollback="' + esc(d.id) + '">' + esc(t('rollback')) + '</button>';
       }
+      if (armed && armed.button && !document.body.contains(armed.button)) armed = null;
       return '<tr><td><span class="commit">' + esc((d.commit || '').slice(0, 7)) + '</span><div class="msg">' + esc(d.message || d.reason || '') + '</div></td>' +
         '<td><span class="pill ' + statusClass(d.status) + '">' + esc(t(d.status) || d.status) + '</span></td>' +
         '<td><span class="when">' + esc(ago(d.startedAt)) + '</span></td>' +
@@ -228,7 +267,7 @@
     state.esDeployId = deployId;
     var box = el('logBox');
     box.innerHTML = '';
-    el('logState').textContent = t('watching');
+    el('logState').textContent = follow ? t('watching') : '';
     var es = new EventSource('/api/deploys/' + deployId + '/logs');
     state.es = es;
     es.onmessage = function (ev) {
@@ -237,7 +276,14 @@
       appendLine(entry);
     };
     es.onerror = function () { /* EventSource retries by itself */ };
-    if (follow) followDeploy(deployId);
+    if (follow) {
+      followDeploy(deployId);
+    } else {
+      api('/api/deploys/' + deployId).then(function (body) {
+        var st = body.deploy && body.deploy.status;
+        el('logState').textContent = (t(st) || st || '') + ' · ' + ago(body.deploy && body.deploy.startedAt);
+      }).catch(function () { /* leave the chip quiet */ });
+    }
   }
 
   function appendLine(entry) {
@@ -270,15 +316,31 @@
     return api('/api/platform').then(function (body) {
       state.projects = body.projects || [];
       state.system = body.system || null;
-      if (!state.currentId && state.projects.length) state.currentId = state.projects[0].id;
+      if (!state.currentId) {
+        var saved = recall().project;
+        var exists = saved && state.projects.some(function (p) { return p.id === saved; });
+        if (exists) state.currentId = saved;
+        else if (state.projects.length) state.currentId = state.projects[0].id;
+      }
       render();
     }).catch(function (err) {
       if (String(err.message).indexOf('401') >= 0 || String(err.message).indexOf('signed in') >= 0) location.href = '/';
     });
   }
 
+  function remember() {
+    try {
+      localStorage.setItem('marfa.deploy.v1', JSON.stringify({ project: state.currentId, pane: state.pane || 'overview' }));
+    } catch (e) { /* private mode */ }
+  }
+
+  function recall() {
+    try { return JSON.parse(localStorage.getItem('marfa.deploy.v1') || '{}') || {}; } catch (e) { return {}; }
+  }
+
   function selectProject(id) {
     state.currentId = id;
+    remember();
     render();
   }
 
@@ -303,23 +365,29 @@
       var id = target.getAttribute('data-rollback');
       var p = current();
       if (!p) return;
-      // No confirm here: the row already names the commit, and every deploy
-      // stays in the list, so rolling back is one press and always reversible.
-      target.disabled = true;
-      api('/api/projects/' + p.id + '/rollback', { method: 'POST', body: JSON.stringify({ deployId: id }) })
-        .then(function (body) { switchPane('logs'); openLog(body.deployId, true); load(); })
-        .catch(function (err) { el('ovMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; target.disabled = false; });
+      armButton(target, 'rollback:' + id, function () {
+        target.disabled = true;
+        api('/api/projects/' + p.id + '/rollback', { method: 'POST', body: JSON.stringify({ deployId: id }) })
+          .then(function (body) { switchPane('logs'); openLog(body.deployId, true); load(); })
+          .catch(function (err) { el('ovMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; target.disabled = false; });
+      });
       return;
     }
     if (target.hasAttribute('data-delenv')) {
       var key = target.getAttribute('data-delenv');
       var proj = current();
       if (!proj) return;
-      api('/api/projects/' + proj.id + '/env', { method: 'DELETE', body: JSON.stringify({ key: key }) }).then(load);
+      armButton(target, 'env:' + key, function () {
+        api('/api/projects/' + proj.id + '/env', { method: 'DELETE', body: JSON.stringify({ key: key }) })
+          .then(load)
+          .catch(function (err) { el('envMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
+      });
     }
   });
 
   function switchPane(name) {
+    state.pane = name;
+    remember();
     var tabs = document.querySelectorAll('.tabs button');
     for (var i = 0; i < tabs.length; i += 1) tabs[i].classList.toggle('on', tabs[i].getAttribute('data-pane') === name);
     var panes = document.querySelectorAll('.pane');
@@ -364,7 +432,11 @@
     var p = current();
     if (!p) return;
     var key = el('envKey').value.trim();
-    if (!key) return;
+    if (!key) {
+      el('envMsg').innerHTML = '<div class="err">' + esc(t('needKey')) + '</div>';
+      el('envKey').focus();
+      return;
+    }
     api('/api/projects/' + p.id + '/env', { method: 'POST', body: JSON.stringify({ key: key, value: el('envVal').value }) })
       .then(function () {
         el('envKey').value = ''; el('envVal').value = '';
@@ -400,7 +472,7 @@
   });
 
   // follow the newest deploy automatically when the page opens
-  try { state.lang = localStorage.getItem('marfa_lang') || 'ar'; } catch (e) { state.lang = 'ar'; }
+  state.lang = readLang();
   applyLang();
   load().then(function () {
     var p = current();
