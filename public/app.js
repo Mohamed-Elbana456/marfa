@@ -678,6 +678,9 @@ function initSession(){
     var n=document.getElementById("s-name"); if(n) n.textContent=name;
     var m=document.getElementById("s-mail"); if(m) m.textContent=mail;
     box.hidden=false; box.classList.add("on");
+    // Signed in, the two header buttons (sign in / start now) are noise.
+    var acts=document.querySelectorAll(".bar-actions > a.btn");
+    for(var i=0;i<acts.length;i++) acts[i].style.display="none";
   }).catch(function(){});
 }
 
