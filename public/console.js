@@ -1,0 +1,912 @@
+/* MARFA console: real projects, deploys, domains and settings from /api/platform.
+   No mock data, no placeholder rows. Arabic first, English on the same page. */
+'use strict';
+
+var LANG_KEY = 'marfa.lang';
+var STR = {
+  overview: ['نظرة عامة', 'Overview'],
+  projects: ['المشاريع', 'Projects'],
+  deployments: ['النشر', 'Deployments'],
+  domains: ['الدومينات', 'Domains'],
+  storage: ['التخزين', 'Storage'],
+  analytics: ['التحليلات', 'Analytics'],
+  settings: ['الإعدادات', 'Settings'],
+  newProject: ['مشروع جديد', 'New Project'],
+  search: ['ابحث في المشاريع', 'Search projects'],
+  signOut: ['تسجيل الخروج', 'Sign out'],
+  loading: ['بنحمّل…', 'Loading…'],
+
+  ovTitle: ['نظرة عامة', 'Overview'],
+  ovSub: ['كل حاجة شغالة على حسابك، من غير ما تلف بين صفحات.', 'Everything on your account, in one place.'],
+  kProjects: ['المشاريع', 'Projects'],
+  kLive: ['شغال دلوقتي', 'Live now'],
+  kDeploys: ['عمليات النشر', 'Deploys'],
+  kFailed: ['نشر فشل', 'Failed deploys'],
+  recent: ['آخر عمليات النشر', 'Recent deployments'],
+  system: ['السيرفر', 'Server'],
+  noDeploys: ['مفيش عمليات نشر لسه.', 'No deployments yet.'],
+  storeWhere: ['مكان التخزين', 'Store'],
+  uptime: ['مدة التشغيل', 'Uptime'],
+  nodeVer: ['إصدار Node', 'Node'],
+  appsRunning: ['تطبيقات شغالة', 'Running apps'],
+  diskFree: ['مساحة فاضية', 'Free disk'],
+
+  prTitle: ['المشاريع', 'Projects'],
+  prSub: ['كل مشروع مربوط بريبو، وكل نشر له سجل.', 'Every project is a repo, and every deploy is logged.'],
+  colName: ['المشروع', 'Project'],
+  colDomain: ['الدومين', 'Domain'],
+  colStatus: ['الحالة', 'Status'],
+  colUpdated: ['آخر تحديث', 'Last updated'],
+  colActions: ['', ''],
+  colProject: ['المشروع', 'Project'],
+  colCommit: ['الكوميت', 'Commit'],
+  colReason: ['السبب', 'Reason'],
+  colStarted: ['بدأ', 'Started'],
+  colDuration: ['المدة', 'Duration'],
+  colLog: ['السجل', 'Log'],
+
+  emptyTitle: ['لسه مفيش مشاريع', 'No projects yet'],
+  emptyBody: ['اربط ريبو GitHub وأول نشر بيبدأ في نفس اللحظة. لينك شغال على طول.', 'Connect a GitHub repo and the first deploy starts right away. You get a working link.'],
+  emptyCta: ['اعمل أول مشروع', 'Create your first project'],
+  ws: ['Web Service', 'Web Service'],
+  wsDesc: ['سيرفر Node أو أي أمر تشغيل، شغال دايمًا.', 'A Node server or any start command, always running.'],
+  ss: ['Static Site', 'Static Site'],
+  ssDesc: ['HTML و CSS و JS من غير سيرفر.', 'HTML, CSS and JS with no server.'],
+  db: ['Database', 'Database'],
+  dbDesc: ['قاعدة بيانات جوه المشروع.', 'A database inside the project.'],
+  cron: ['Cron Job', 'Cron Job'],
+  cronDesc: ['مهمة مجدولة بتشتغل في وقتها.', 'A scheduled task that runs on time.'],
+  soonTitle: ['لسه مش متاح', 'Not available yet'],
+  soonBody: ['{x} لسه مش متاح في مرفأ. اللي متاح دلوقتي: Web Service و Static Site — الاتنين بينشروا من ريبو GitHub على طول.', '{x} is not available in MARFA yet. What works today: Web Service and Static Site, both deploying straight from a GitHub repo.'],
+  soonCta: ['كمّل بـ Web Service', 'Continue with Web Service'],
+
+  redeploy: ['انشر تاني', 'Redeploy'],
+  openSite: ['افتح الموقع', 'Open site'],
+  del: ['امسح المشروع', 'Delete project'],
+  delTitle: ['مسح {x}؟', 'Delete {x}?'],
+  delBody: ['المشروع وكل سجلات النشر بتاعته بيتمسحوا من الحساب. الخطوة دي مالهاش رجوع.', 'The project and its deploy history are removed from the account. This cannot be undone.'],
+  cancel: ['إلغاء', 'Cancel'],
+  confirmDel: ['امسح', 'Delete'],
+  deleted: ['المشروع اتمسح.', 'Project deleted.'],
+  redeployStarted: ['النشر بدأ. السجل بيتحمّل…', 'Deploy started. Loading the log…'],
+
+  createTitle: ['مشروع جديد', 'New project'],
+  repo: ['ريبو GitHub', 'GitHub repo'],
+  repoHint: ['اللينك الكامل، مثال: https://github.com/owner/repo', 'The full link, e.g. https://github.com/owner/repo'],
+  name: ['اسم المشروع', 'Project name'],
+  nameHint: ['اختياري. لو سايبه فاضي بياخد اسم الريبو.', 'Optional. Empty uses the repo name.'],
+  branch: ['البرانش', 'Branch'],
+  kind: ['النوع', 'Type'],
+  kindAuto: ['تلقائي', 'Auto'],
+  kindNode: ['سيرفر Node', 'Node server'],
+  kindStatic: ['موقع ثابت', 'Static site'],
+  advanced: ['إعدادات البناء (اختياري)', 'Build settings (optional)'],
+  buildCmd: ['أمر البناء', 'Build command'],
+  startCmd: ['أمر التشغيل', 'Start command'],
+  outDir: ['مجلد المخرجات', 'Output directory'],
+  create: ['انشر', 'Deploy'],
+  creating: ['بننشر…', 'Deploying…'],
+  createOk: ['المشروع اتعمل والنشر بدأ.', 'Project created and the deploy started.'],
+  badRepo: ['اكتب لينك ريبو GitHub كامل.', 'Enter a full GitHub repo link.'],
+
+  stLive: ['شغال', 'Live'],
+  stBuilding: ['بيتبني', 'Building'],
+  stFailed: ['فشل', 'Failed'],
+  stIdle: ['واقف', 'Stopped'],
+  stAsleep: ['نايم', 'Asleep'],
+  stQueued: ['في الطابور', 'Queued'],
+  stCloning: ['بينسخ الريبو', 'Cloning'],
+  stStarting: ['بيبدأ', 'Starting'],
+  stRestarting: ['بيعيد التشغيل', 'Restarting'],
+  stStopped: ['متوقف', 'Stopped'],
+  stCrashed: ['وقع', 'Crashed'],
+  stSuperseded: ['اتسبق', 'Superseded'],
+
+  dmTitle: ['الدومينات', 'Domains'],
+  dmSub: ['كل مشروع بياخد لينك شغال على طول.', 'Every project gets a working link immediately.'],
+  dmColUrl: ['اللينك', 'URL'],
+  dmCopy: ['انسخ', 'Copy'],
+  dmCopied: ['اتنسخ.', 'Copied.'],
+  dmNote: ['الدومين المخصص لسه مش متاح. اللينك ده هو اللي بيشتغل دلوقتي.', 'Custom domains are not wired yet. This link is what works today.'],
+
+  stTitle: ['التخزين', 'Storage'],
+  stSub: ['مساحة السيرفر اللي الملفات والبناءات بتتخزن عليها.', 'The server disk that holds files and builds.'],
+  stUsed: ['مستخدم', 'Used'],
+  stFree: ['فاضي', 'Free'],
+  stTotal: ['الإجمالي', 'Total'],
+  stBuilds: ['بناءات محفوظة', 'Builds kept'],
+  stPerProject: ['بناءات لكل مشروع', 'Builds per project'],
+  stNote: ['القرص مؤقت على الخطة المجانية: إعادة التشغيل بتفضّي البناءات، وكل نشر بيرجّع نسخته لوحده.', 'The disk is temporary on the free plan: a restart clears builds, and each deploy rebuilds its own copy.'],
+
+  anTitle: ['التحليلات', 'Analytics'],
+  anSub: ['أرقام من سجلات النشر الحقيقية، من غير أي تقديرات.', 'Numbers from the real deploy log, nothing estimated.'],
+  anTotal: ['إجمالي النشر', 'Total deploys'],
+  anRate: ['نسبة النجاح', 'Success rate'],
+  anAvg: ['متوسط وقت البناء', 'Avg build time'],
+  anWeek: ['آخر 7 أيام', 'Last 7 days'],
+  anNoData: ['لسه مفيش نشر يتقاس.', 'No deploys to measure yet.'],
+
+  seTitle: ['الإعدادات', 'Settings'],
+  seSub: ['الحساب واللغة.', 'Account and language.'],
+  seAccount: ['الحساب', 'Account'],
+  seName: ['الاسم', 'Name'],
+  seMail: ['الإيميل', 'Email'],
+  seProvider: ['طريقة الدخول', 'Signed in with'],
+  seLang: ['اللغة', 'Language'],
+  seLangNote: ['بتتغيّر على طول وبتفضل محفوظة بعد إعادة التحميل.', 'Applies immediately and stays after a reload.'],
+  seOwner: ['مالك', 'Owner'],
+  seProjectsNote: ['إعدادات كل مشروع ومتغيّرات البيئة من قائمة المشاريع ← الإعدادات.', 'Per-project settings and env vars: Projects, then the three-dot menu.'],
+
+  pSettings: ['إعدادات المشروع', 'Project settings'],
+  envTitle: ['متغيّرات البيئة', 'Environment variables'],
+  envNone: ['مفيش متغيّرات.', 'No variables.'],
+  envKey: ['الاسم', 'Key'],
+  envValue: ['القيمة', 'Value'],
+  add: ['أضف', 'Add'],
+  save: ['احفظ', 'Save'],
+  saved: ['اتحفظ.', 'Saved.'],
+  savedEnv: ['المتغيّر اتضاف.', 'Variable added.'],
+  envDeleted: ['المتغيّر اتمسح.', 'Variable removed.'],
+  autoRestart: ['إعادة تشغيل تلقائية لو التطبيق وقع', 'Restart automatically if the app crashes'],
+  logsTitle: ['سجل النشر', 'Deploy log'],
+  logsEmpty: ['بنستنى أول سطر…', 'Waiting for the first line…'],
+  err: ['حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'],
+  noAccess: ['الجلسة انتهت. سجّل الدخول تاني.', 'Your session ended. Sign in again.'],
+  searchNone: ['مفيش مشروع بالاسم ده.', 'No project matches that name.']
+};
+
+var lang = 'ar';
+try { var saved = localStorage.getItem(LANG_KEY); if (saved === 'en' || saved === 'ar') lang = saved; } catch (e) {}
+
+function t(key, vars) {
+  var pair = STR[key] || [key, key];
+  var s = lang === 'en' ? pair[1] : pair[0];
+  if (vars) { for (var k in vars) s = s.replace('{' + k + '}', vars[k]); }
+  return s;
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function el(id) { return document.getElementById(id); }
+function api(path, opts) {
+  var o = opts || {};
+  var init = { method: o.method || 'GET', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
+  if (o.body !== undefined) init.body = JSON.stringify(o.body);
+  return fetch(path, init).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (body) {
+      if (res.status === 401) { window.location.href = '/'; throw new Error('unauthorized'); }
+      if (!res.ok) { var e = new Error((body && (body.error || body.message)) || ('HTTP ' + res.status)); e.body = body; throw e; }
+      return body;
+    });
+  });
+}
+function ago(iso) {
+  if (!iso) return '—';
+  var then = new Date(iso).getTime();
+  if (!then) return '—';
+  var s = Math.max(0, Math.round((Date.now() - then) / 1000));
+  var ar = lang === 'ar';
+  if (s < 60) return ar ? 'دلوقتي' : 'just now';
+  var m = Math.round(s / 60);
+  if (m < 60) return ar ? 'من ' + m + ' دقيقة' : m + 'm ago';
+  var h = Math.round(m / 60);
+  if (h < 24) return ar ? 'من ' + h + ' ساعة' : h + 'h ago';
+  var d = Math.round(h / 24);
+  if (d < 30) return ar ? 'من ' + d + ' يوم' : d + 'd ago';
+  return new Date(iso).toLocaleDateString(ar ? 'ar-EG' : 'en-GB');
+}
+function bytes(n) {
+  if (!n && n !== 0) return '—';
+  var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+  while (n >= 1024 && i < u.length - 1) { n = n / 1024; i++; }
+  return (n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)) + ' ' + u[i];
+}
+function duration(a, b) {
+  if (!a || !b) return '—';
+  var ms = new Date(b).getTime() - new Date(a).getTime();
+  if (!(ms >= 0)) return '—';
+  var s = Math.round(ms / 1000);
+  if (s < 60) return s + 's';
+  return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+}
+
+/* ---------- state ---------- */
+
+var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null };
+
+var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'settings'];
+
+var STATUS_CLASS = {
+  live: 'live', building: 'building', queued: 'building', cloning: 'building', starting: 'building', restarting: 'building',
+  failed: 'failed', crashed: 'failed',
+  stopped: 'idle', asleep: 'idle', superseded: 'idle'
+};
+var STATUS_KEY = {
+  live: 'stLive', building: 'stBuilding', queued: 'stQueued', cloning: 'stCloning', starting: 'stStarting',
+  restarting: 'stRestarting', failed: 'stFailed', crashed: 'stCrashed', stopped: 'stStopped', asleep: 'stAsleep',
+  superseded: 'stSuperseded'
+};
+function dotClass(status) { return STATUS_CLASS[status] || 'idle'; }
+function statusLabel(status) { return t(STATUS_KEY[status] || 'stIdle'); }
+
+function activeDeploy(p) {
+  if (!p.deploys || !p.deploys.length) return null;
+  var found = null;
+  for (var i = 0; i < p.deploys.length; i++) { if (p.deploys[i].id === p.activeDeployId) found = p.deploys[i]; }
+  return found || p.deploys[0];
+}
+function projectStatus(p) {
+  var d = activeDeploy(p);
+  if (!d) return 'queued';
+  if (d.status === 'live' && !p.running) return 'asleep';
+  return d.status || 'queued';
+}
+function projectUpdated(p) {
+  var d = activeDeploy(p);
+  return (d && (d.finishedAt || d.startedAt)) || p.createdAt;
+}
+function allDeploys() {
+  var out = [];
+  state.projects.forEach(function (p) {
+    (p.deploys || []).forEach(function (d) { out.push({ project: p, deploy: d }); });
+  });
+  out.sort(function (a, b) { return new Date(b.deploy.startedAt || 0) - new Date(a.deploy.startedAt || 0); });
+  return out;
+}
+function absolute(u) { return u ? window.location.origin + u : ''; }
+function kindLabel(k) { return k === 'static' ? t('kindStatic') : k === 'node' ? t('kindNode') : t('kindAuto'); }
+
+/* ---------- shared pieces ---------- */
+
+function emptyState() {
+  return '' +
+    '<div class="empty">' +
+      '<div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8.5 4.9v8.2L12 21l-8.5-4.9V7.9z"/><path d="M12 12l8.5-4.9M12 12v9M12 12L3.5 7.1"/></svg></div>' +
+      '<h2>' + t('emptyTitle') + '</h2>' +
+      '<p>' + t('emptyBody') + '</p>' +
+      '<button class="btn primary" data-act="new">' + t('emptyCta') + '</button>' +
+      '<div class="newcards">' +
+        newCard('web', 'ws', 'wsDesc', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/>') +
+        newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
+        newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
+        newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
+      '</div>' +
+    '</div>';
+}
+function newCard(kind, titleKey, descKey, svg) {
+  return '<button class="newcard" type="button" data-act="new-kind" data-kind="' + kind + '">' +
+    '<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg></span>' +
+    '<h3>' + t(titleKey) + '</h3><p>' + t(descKey) + '</p></button>';
+}
+function pageHead(title, sub, extra) {
+  return '<div class="page-head"><div><h1>' + title + '</h1><p>' + sub + '</p></div><span class="spacer"></span>' + (extra || '') + '</div>';
+}
+function statusCell(status) {
+  return '<span class="status"><i class="dot ' + dotClass(status) + '" aria-hidden="true"></i>' + esc(statusLabel(status)) + '</span>';
+}
+
+/* ---------- views ---------- */
+
+function renderOverview() {
+  var v = el('view-overview');
+  if (!state.projects.length) {
+    v.innerHTML = pageHead(t('ovTitle'), t('ovSub')) + emptyState();
+    return;
+  }
+  var live = state.projects.filter(function (p) { return projectStatus(p) === 'live'; }).length;
+  var deploys = allDeploys();
+  var failed = deploys.filter(function (d) { return d.deploy.status === 'failed' || d.deploy.status === 'crashed'; }).length;
+  var sys = state.system || {};
+  var recent = deploys.slice(0, 6);
+  var rows = recent.map(function (r) {
+    return '<div class="row">' +
+      '<i class="dot ' + dotClass(r.deploy.status) + '" aria-hidden="true"></i>' +
+      '<span class="grow"><span class="t">' + esc(r.project.name) + '</span>' +
+      '<span class="s"> ' + esc(r.deploy.message || r.deploy.reason || r.deploy.id) + '</span></span>' +
+      '<span class="s t-nowrap">' + esc(ago(r.deploy.startedAt)) + '</span>' +
+      '<button class="btn ghost sm" data-act="logs" data-deploy="' + esc(r.deploy.id) + '" data-project="' + esc(r.project.id) + '">' + t('colLog') + '</button>' +
+      '</div>';
+  }).join('');
+  var disk = sys.disk ? (bytes(sys.disk.free) + ' / ' + bytes(sys.disk.total)) : '—';
+  v.innerHTML = pageHead(t('ovTitle'), t('ovSub'), '<button class="btn ghost sm" data-act="new">' + t('newProject') + '</button>') +
+    '<div class="stats">' +
+      stat(t('kProjects'), state.projects.length, '') +
+      stat(t('kLive'), live, '') +
+      stat(t('kDeploys'), deploys.length, '') +
+      stat(t('kFailed'), failed, '') +
+    '</div>' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('recent') + '</h2></div>' +
+      '<div class="rows">' + (rows || '<div class="empty-inline">' + t('noDeploys') + '</div>') + '</div></div>' +
+    '<div class="card"><div class="card-h"><h2>' + t('system') + '</h2></div><div class="card-b">' +
+      '<div class="stats" style="margin:0">' +
+        stat(t('storeWhere'), sys.store && sys.store.where ? sys.store.where : '—', '', true) +
+        stat(t('uptime'), sys.uptimeSeconds ? duration(new Date(Date.now() - sys.uptimeSeconds * 1000).toISOString(), new Date().toISOString()) : '—', '', true) +
+        stat(t('appsRunning'), (sys.runningApps || 0) + ' / ' + (sys.maxApps || 0), '', true) +
+        stat(t('diskFree'), disk, '', true) +
+      '</div></div></div>';
+}
+function stat(k, v, s, small) {
+  return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v' + (small ? ' sm' : '') + '">' + esc(v) + '</div>' + (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>';
+}
+
+function renderProjects() {
+  var v = el('view-projects');
+  if (!state.projects.length) {
+    v.innerHTML = pageHead(t('prTitle'), t('prSub')) + emptyState();
+    return;
+  }
+  var q = state.query.trim().toLowerCase();
+  var list = state.projects.filter(function (p) {
+    if (!q) return true;
+    return (p.name + ' ' + p.slug + ' ' + p.repo).toLowerCase().indexOf(q) >= 0;
+  });
+  var rows = list.map(function (p) {
+    var url = absolute(p.url);
+    return '<tr data-project="' + esc(p.id) + '">' +
+      '<td><div class="t-name">' + esc(p.name) + '</div><div class="t-sub ltr">' + esc(p.repo.replace('https://github.com/', '')) + '</div></td>' +
+      '<td>' + (url ? '<a class="t-link ltr" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\//, '')) + '</a>' : '<span class="note">—</span>') + '</td>' +
+      '<td>' + statusCell(projectStatus(p)) + '</td>' +
+      '<td class="t-nowrap"><span class="note">' + esc(ago(projectUpdated(p))) + '</span></td>' +
+      '<td style="width:44px"><span class="kebab">' +
+        '<button class="kebab-btn" data-act="kebab" aria-expanded="false" aria-label="' + esc(t('colActions') || 'menu') + '">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>' +
+        '</button>' +
+        '<span class="kebab-menu" hidden>' +
+          '<button data-act="redeploy" data-project="' + esc(p.id) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>' + t('redeploy') + '</button>' +
+          '<button data-act="psettings" data-project="' + esc(p.id) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>' + t('settings') + '</button>' +
+          '<button class="danger" data-act="del" data-project="' + esc(p.id) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>' + t('del') + '</button>' +
+        '</span></span></td>' +
+      '</tr>';
+  }).join('');
+  v.innerHTML = pageHead(t('prTitle'), t('prSub'), '<button class="btn primary sm" data-act="new">' + t('newProject') + '</button>') +
+    '<div class="card"><div class="table-wrap"><table><thead><tr>' +
+      '<th>' + t('colName') + '</th><th>' + t('colDomain') + '</th><th>' + t('colStatus') + '</th><th>' + t('colUpdated') + '</th><th></th>' +
+    '</tr></thead><tbody>' + (rows || '<tr><td colspan="5"><div class="empty-inline">' + t('searchNone') + '</div></td></tr>') + '</tbody></table></div></div>';
+}
+
+function renderDeployments() {
+  var v = el('view-deployments');
+  var all = allDeploys();
+  if (!all.length) {
+    v.innerHTML = pageHead(t('deployments'), t('prSub')) + '<div class="card"><div class="empty-inline">' + t('noDeploys') + '</div></div>';
+    return;
+  }
+  var rows = all.slice(0, 60).map(function (r) {
+    var d = r.deploy;
+    return '<tr>' +
+      '<td><div class="t-name">' + esc(r.project.name) + '</div><div class="t-sub ltr">' + esc((d.commit || '').slice(0, 7) || '—') + '</div></td>' +
+      '<td class="ltr mono" style="font-size:12px">' + esc(d.message || d.reason || '—') + '</td>' +
+      '<td>' + statusCell(d.status) + '</td>' +
+      '<td class="t-nowrap"><span class="note">' + esc(ago(d.startedAt)) + '</span></td>' +
+      '<td class="t-nowrap"><span class="note">' + esc(duration(d.startedAt, d.finishedAt)) + '</span></td>' +
+      '<td><button class="btn ghost sm" data-act="logs" data-deploy="' + esc(d.id) + '" data-project="' + esc(r.project.id) + '">' + t('colLog') + '</button></td>' +
+      '</tr>';
+  }).join('');
+  v.innerHTML = pageHead(t('deployments'), t('prSub')) +
+    '<div class="card"><div class="table-wrap"><table><thead><tr>' +
+      '<th>' + t('colProject') + '</th><th>' + t('colCommit') + '</th><th>' + t('colStatus') + '</th><th>' + t('colStarted') + '</th><th>' + t('colDuration') + '</th><th></th>' +
+    '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+}
+
+function renderDomains() {
+  var v = el('view-domains');
+  if (!state.projects.length) {
+    v.innerHTML = pageHead(t('dmTitle'), t('dmSub')) + emptyState();
+    return;
+  }
+  var rows = state.projects.map(function (p) {
+    var url = absolute(p.url);
+    return '<tr>' +
+      '<td><div class="t-name">' + esc(p.name) + '</div><div class="t-sub">' + esc(p.slug) + '</div></td>' +
+      '<td><a class="t-link ltr" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\//, '')) + '</a></td>' +
+      '<td>' + statusCell(projectStatus(p)) + '</td>' +
+      '<td class="t-nowrap"><button class="btn ghost sm" data-act="copy" data-url="' + esc(url) + '">' + t('dmCopy') + '</button> ' +
+      '<a class="btn ghost sm" href="' + esc(url) + '" target="_blank" rel="noopener">' + t('openSite') + '</a></td>' +
+      '</tr>';
+  }).join('');
+  v.innerHTML = pageHead(t('dmTitle'), t('dmSub')) +
+    '<div class="card"><div class="table-wrap"><table><thead><tr><th>' + t('colProject') + '</th><th>' + t('dmColUrl') + '</th><th>' + t('colStatus') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+    '<p class="note" style="margin-top:12px">' + t('dmNote') + '</p>';
+}
+
+function renderStorage() {
+  var v = el('view-storage');
+  var sys = state.system || {};
+  var disk = sys.disk;
+  var used = disk ? disk.total - disk.free : 0;
+  var pct = disk && disk.total ? Math.min(100, Math.round(used / disk.total * 100)) : 0;
+  var all = allDeploys().length;
+  var per = state.projects.map(function (p) {
+    return '<div class="row"><span class="grow"><span class="t">' + esc(p.name) + '</span><span class="s"> ' + esc(p.repo.replace('https://github.com/', '')) + '</span></span>' +
+      '<span class="note">' + (p.deploys || []).length + ' ' + t('stBuilds') + '</span></div>';
+  }).join('');
+  v.innerHTML = pageHead(t('stTitle'), t('stSub')) +
+    '<div class="stats">' +
+      stat(t('stUsed'), bytes(used), pct + '%', true) +
+      stat(t('stFree'), disk ? bytes(disk.free) : '—', '', true) +
+      stat(t('stTotal'), disk ? bytes(disk.total) : '—', '', true) +
+      stat(t('stBuilds'), all, '', true) +
+    '</div>' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('stPerProject') + '</h2></div>' +
+      '<div class="rows">' + (per || '<div class="empty-inline">' + t('emptyTitle') + '</div>') + '</div></div>' +
+    '<p class="note">' + t('stNote') + '</p>';
+}
+
+function renderAnalytics() {
+  var v = el('view-analytics');
+  var all = allDeploys();
+  var done = all.filter(function (r) { return r.deploy.status === 'live' || r.deploy.status === 'failed' || r.deploy.status === 'crashed'; });
+  var ok = all.filter(function (r) { return r.deploy.status === 'live' || r.deploy.status === 'asleep' || r.deploy.status === 'stopped'; }).length;
+  var rate = done.length ? Math.round(ok / done.length * 100) : null;
+  var times = [];
+  all.forEach(function (r) {
+    if (r.deploy.startedAt && r.deploy.finishedAt) {
+      var ms = new Date(r.deploy.finishedAt) - new Date(r.deploy.startedAt);
+      if (ms > 0) times.push(ms);
+    }
+  });
+  var avg = times.length ? Math.round(times.reduce(function (a, b) { return a + b; }, 0) / times.length / 1000) : null;
+  var days = [], now = new Date();
+  for (var i = 6; i >= 0; i--) {
+    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    days.push({ label: d.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'short' }), n: 0 });
+  }
+  all.forEach(function (r) {
+    if (!r.deploy.startedAt) return;
+    var t0 = new Date(r.deploy.startedAt);
+    for (var j = 0; j < 7; j++) {
+      var day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - j));
+      if (t0.getFullYear() === day.getFullYear() && t0.getMonth() === day.getMonth() && t0.getDate() === day.getDate()) days[j].n++;
+    }
+  });
+  var max = Math.max(1, days.reduce(function (a, b) { return Math.max(a, b.n); }, 0));
+  var bars = days.map(function (d) {
+    return '<div class="bar" style="height:' + Math.round(d.n / max * 100) + '%" title="' + d.n + '"><i style="height:100%"></i><span>' + esc(d.label) + '</span></div>';
+  }).join('');
+  v.innerHTML = pageHead(t('anTitle'), t('anSub')) +
+    '<div class="stats">' +
+      stat(t('anTotal'), all.length, '', true) +
+      stat(t('anRate'), rate === null ? '—' : rate + '%', '', true) +
+      stat(t('anAvg'), avg === null ? '—' : avg + 's', '', true) +
+      stat(t('anWeek'), days.reduce(function (a, b) { return a + b.n; }, 0), '', true) +
+    '</div>' +
+    '<div class="card"><div class="card-h"><h2>' + t('anWeek') + '</h2></div><div class="card-b bars-wrap">' +
+      (all.length ? '<div class="bars">' + bars + '</div>' : '<div class="empty-inline">' + t('anNoData') + '</div>') +
+    '</div></div>';
+}
+
+function renderSettings() {
+  var v = el('view-settings');
+  var me = state.me || {};
+  var prov = me.provider === 'github' ? 'GitHub' : me.provider === 'google' ? 'Google' : (me.provider || '—');
+  v.innerHTML = pageHead(t('seTitle'), t('seSub')) +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('seAccount') + '</h2></div><div class="card-b">' +
+      '<div class="stats" style="margin:0">' +
+        stat(t('seName'), me.name || '—', '', true) +
+        stat(t('seMail'), me.email || '—', '', true) +
+        stat(t('seProvider'), prov, '', true) +
+        stat(t('seOwner'), me.owner ? t('seOwner') : '—', '', true) +
+      '</div></div></div>' +
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('seLang') + '</h2></div><div class="card-b">' +
+      '<p class="note" style="margin-bottom:12px">' + t('seLangNote') + '</p>' +
+      '<button class="btn ghost sm" data-act="lang" data-lang="ar"' + (lang === 'ar' ? ' disabled' : '') + '>العربية</button> ' +
+      '<button class="btn ghost sm" data-act="lang" data-lang="en"' + (lang === 'en' ? ' disabled' : '') + '>English</button>' +
+    '</div></div>' +
+    '<div class="card"><div class="card-h"><h2>' + t('signOut') + '</h2></div><div class="card-b">' +
+      '<p class="note" style="margin-bottom:12px">' + t('seProjectsNote') + '</p>' +
+      '<a class="btn ghost sm" href="/logout">' + t('signOut') + '</a>' +
+    '</div></div>';
+}
+
+function render() {
+  VIEWS.forEach(function (name) {
+    var sec = el('view-' + name);
+    if (sec) sec.hidden = name !== state.view;
+  });
+  var nav = el('sideNav').querySelectorAll('.side-item');
+  for (var i = 0; i < nav.length; i++) {
+    var on = nav[i].getAttribute('data-view') === state.view;
+    nav[i].classList.toggle('on', on);
+    if (on) nav[i].setAttribute('aria-current', 'page'); else nav[i].removeAttribute('aria-current');
+  }
+  if (state.view === 'overview') renderOverview();
+  else if (state.view === 'projects') renderProjects();
+  else if (state.view === 'deployments') renderDeployments();
+  else if (state.view === 'domains') renderDomains();
+  else if (state.view === 'storage') renderStorage();
+  else if (state.view === 'analytics') renderAnalytics();
+  else renderSettings();
+  document.title = t(state.view) + ' — مرفأ';
+}
+
+/* ---------- modal, drawer, toast ---------- */
+
+var lastFocus = null;
+function openModal(title, bodyHtml, footHtml) {
+  lastFocus = document.activeElement;
+  el('modalTitle').textContent = title;
+  el('modalBody').innerHTML = bodyHtml;
+  el('modalFoot').innerHTML = footHtml || '';
+  el('overlay').classList.add('on');
+  el('modal').hidden = false;
+  var first = el('modal').querySelector('input,select,button');
+  if (first) first.focus();
+}
+function closeModal() {
+  el('overlay').classList.remove('on');
+  el('modal').hidden = true;
+  el('modalBody').innerHTML = '';
+  el('modalFoot').innerHTML = '';
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+function openDrawer(title, html) {
+  el('drawerTitle').textContent = title;
+  el('drawerBody').innerHTML = html;
+  el('drawer').classList.add('on');
+  el('drawer').setAttribute('aria-hidden', 'false');
+  el('overlay').classList.add('on');
+}
+function closeDrawer() {
+  if (state.logsEs) { state.logsEs.close(); state.logsEs = null; }
+  el('drawer').classList.remove('on');
+  el('drawer').setAttribute('aria-hidden', 'true');
+  el('overlay').classList.remove('on');
+}
+var toastTimer = null;
+function toast(msg) {
+  var box = el('toast');
+  box.textContent = msg;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { box.hidden = true; }, 3200);
+}
+
+/* ---------- create ---------- */
+
+function createModal(kind) {
+  var type = kind === 'static' ? 'static' : 'auto';
+  var body = '' +
+    '<div class="field"><label for="f-repo">' + t('repo') + '</label>' +
+      '<input id="f-repo" class="mono-input" type="text" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">' + t('repoHint') + '</div></div>' +
+    '<div class="grid-2">' +
+      '<div class="field"><label for="f-name">' + t('name') + '</label><input id="f-name" type="text" autocomplete="off" placeholder="my-site"><div class="hint">' + t('nameHint') + '</div></div>' +
+      '<div class="field"><label for="f-branch">' + t('branch') + '</label><input id="f-branch" class="mono-input" type="text" value="main" autocomplete="off" spellcheck="false"></div>' +
+    '</div>' +
+    '<div class="field"><label for="f-kind">' + t('kind') + '</label><select id="f-kind">' +
+      '<option value="auto"' + (type === 'auto' ? ' selected' : '') + '>' + t('kindAuto') + '</option>' +
+      '<option value="node">' + t('kindNode') + '</option>' +
+      '<option value="static"' + (type === 'static' ? ' selected' : '') + '>' + t('kindStatic') + '</option>' +
+    '</select></div>' +
+    '<div class="grid-2">' +
+      '<div class="field"><label for="f-build">' + t('buildCmd') + '</label><input id="f-build" class="mono-input" type="text" placeholder="npm run build"></div>' +
+      '<div class="field"><label for="f-start">' + t('startCmd') + '</label><input id="f-start" class="mono-input" type="text" placeholder="npm start"></div>' +
+    '</div>' +
+    '<div class="field"><label for="f-out">' + t('outDir') + '</label><input id="f-out" class="mono-input" type="text" placeholder="dist"></div>' +
+    '<div class="msg" id="f-msg"></div>';
+  var foot = '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn primary" id="f-submit">' + t('create') + '</button>';
+  openModal(t('createTitle'), body, foot);
+  el('f-submit').addEventListener('click', submitCreate);
+  el('f-repo').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitCreate(); });
+}
+function submitCreate() {
+  var repo = el('f-repo').value.trim();
+  var msg = el('f-msg');
+  if (!/github\.com\/[^\/\s]+\/[^\/\s]+/i.test(repo)) { msg.className = 'msg err'; msg.textContent = t('badRepo'); return; }
+  var btn = el('f-submit');
+  btn.disabled = true;
+  btn.textContent = t('creating');
+  api('/api/projects', {
+    method: 'POST',
+    body: {
+      repo: repo,
+      name: el('f-name').value.trim(),
+      branch: el('f-branch').value.trim() || 'main',
+      kind: el('f-kind').value,
+      buildCmd: el('f-build').value.trim(),
+      startCmd: el('f-start').value.trim(),
+      outDir: el('f-out').value.trim()
+    }
+  }).then(function (res) {
+    closeModal();
+    toast(t('createOk'));
+    return load().then(function () {
+      if (res && res.deployId) openLogs(res.deployId, res.project && res.project.id);
+    });
+  }).catch(function (err) {
+    btn.disabled = false;
+    btn.textContent = t('create');
+    msg.className = 'msg err';
+    msg.textContent = (err && err.message) || t('err');
+  });
+}
+function soonModal(kind) {
+  var label = kind === 'database' ? t('db') : t('cron');
+  openModal(t('soonTitle'),
+    '<p class="note">' + t('soonBody', { x: label }) + '</p>',
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn primary" data-act="new">' + t('soonCta') + '</button>');
+}
+
+/* ---------- project actions ---------- */
+
+function projectById(id) {
+  for (var i = 0; i < state.projects.length; i++) if (state.projects[i].id === id) return state.projects[i];
+  return null;
+}
+function redeploy(id) {
+  var p = projectById(id);
+  if (!p) return;
+  api('/api/projects/' + id + '/deploy', { method: 'POST', body: { reason: 'manual redeploy' } })
+    .then(function (res) { toast(t('redeployStarted')); return load().then(function () { if (res && res.deployId) openLogs(res.deployId, id); }); })
+    .catch(function (e) { toast((e && e.message) || t('err')); });
+}
+function confirmDelete(id) {
+  var p = projectById(id);
+  if (!p) return;
+  openModal(t('delTitle', { x: p.name }),
+    '<p class="note">' + t('delBody') + '</p>',
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn danger" id="del-yes">' + t('confirmDel') + '</button>');
+  el('del-yes').addEventListener('click', function () {
+    el('del-yes').disabled = true;
+    api('/api/projects/' + id, { method: 'DELETE' })
+      .then(function () { closeModal(); toast(t('deleted')); return load(); })
+      .catch(function (e) { el('del-yes').disabled = false; toast((e && e.message) || t('err')); });
+  });
+}
+function openLogs(deployId, projectId) {
+  var p = projectId ? projectById(projectId) : null;
+  openDrawer((p ? p.name + ' · ' : '') + t('logsTitle'),
+    '<div class="logbox" id="logBox"><span class="ln"><span class="body" style="color:#71717A">' + t('logsEmpty') + '</span></span></div>');
+  var box = el('logBox');
+  box.innerHTML = '';
+  if (state.logsEs) { state.logsEs.close(); state.logsEs = null; }
+  var es = new EventSource('/api/deploys/' + deployId + '/logs');
+  state.logsEs = es;
+  es.onmessage = function (ev) {
+    var entry;
+    try { entry = JSON.parse(ev.data); } catch (e) { return; }
+    var atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    var line = document.createElement('span');
+    line.className = 'ln ' + (entry.kind === 'sys' ? 'sys' : entry.kind === 'err' ? 'err' : entry.kind === 'ok' ? 'ok' : '');
+    var ts = entry.t ? String(entry.t).slice(11, 19) : '';
+    line.innerHTML = '<span class="ts">' + esc(ts) + '</span> <span class="body"></span>';
+    line.querySelector('.body').textContent = entry.line || '';
+    box.appendChild(line);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  };
+  es.onerror = function () { /* EventSource retries on its own */ };
+}
+
+/* ---------- project settings drawer ---------- */
+
+function projectSettings(id) {
+  var p = projectById(id);
+  if (!p) return;
+  var env = p.env || {};
+  var envKeys = Object.keys(env);
+  var envRows = envKeys.length ? envKeys.map(function (k) {
+    return '<div class="row" data-env="' + esc(k) + '">' +
+      '<span class="grow"><span class="t mono">' + esc(k) + '</span>' +
+      '<span class="s mono" data-val style="direction:ltr">••••••••</span></span>' +
+      '<button class="btn ghost sm" data-act="reveal" data-value="' + esc(env[k]) + '">' + t('dmCopy') + '</button>' +
+      '<button class="btn danger sm" data-act="env-del" data-key="' + esc(k) + '" data-project="' + esc(id) + '">×</button>' +
+      '</div>';
+  }).join('') : '<div class="empty-inline">' + t('envNone') + '</div>';
+  var html = '' +
+    '<div class="field"><label for="s-name">' + t('name') + '</label><input id="s-name" type="text" value="' + esc(p.name) + '"></div>' +
+    '<div class="grid-2">' +
+      '<div class="field"><label for="s-branch">' + t('branch') + '</label><input id="s-branch" class="mono-input" type="text" value="' + esc(p.branch) + '"></div>' +
+      '<div class="field"><label for="s-kind">' + t('kind') + '</label><select id="s-kind">' +
+        '<option value="auto"' + (p.kind === 'auto' ? ' selected' : '') + '>' + t('kindAuto') + '</option>' +
+        '<option value="node"' + (p.kind === 'node' ? ' selected' : '') + '>' + t('kindNode') + '</option>' +
+        '<option value="static"' + (p.kind === 'static' ? ' selected' : '') + '>' + t('kindStatic') + '</option>' +
+      '</select></div>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<div class="field"><label for="s-build">' + t('buildCmd') + '</label><input id="s-build" class="mono-input" type="text" value="' + esc(p.buildCmd || '') + '"></div>' +
+      '<div class="field"><label for="s-start">' + t('startCmd') + '</label><input id="s-start" class="mono-input" type="text" value="' + esc(p.startCmd || '') + '"></div>' +
+    '</div>' +
+    '<div class="field"><label for="s-out">' + t('outDir') + '</label><input id="s-out" class="mono-input" type="text" value="' + esc(p.outDir || '') + '"></div>' +
+    '<div class="field"><label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input id="s-restart" type="checkbox"' + (p.autoRestart ? ' checked' : '') + '> ' + t('autoRestart') + '</label></div>' +
+    '<div style="display:flex;gap:8px;margin:16px 0 4px"><button class="btn primary sm" id="s-save">' + t('save') + '</button>' +
+    '<button class="btn danger sm" id="s-del">' + t('del') + '</button></div>' +
+    '<div class="msg" id="s-msg"></div>' +
+    '<div class="card" style="margin-top:20px"><div class="card-h"><h2>' + t('envTitle') + '</h2></div>' +
+      '<div class="rows" id="envRows">' + envRows + '</div>' +
+      '<div class="card-b" style="border-top:1px solid var(--line)"><div class="grid-2">' +
+        '<input id="env-k" class="mono-input" type="text" placeholder="' + t('envKey') + '" autocomplete="off" spellcheck="false">' +
+        '<input id="env-v" class="mono-input" type="text" placeholder="' + t('envValue') + '" autocomplete="off" spellcheck="false">' +
+      '</div><div style="margin-top:10px"><button class="btn ghost sm" id="env-add">' + t('add') + '</button></div>' +
+      '<div class="msg" id="env-msg"></div></div></div>';
+  openDrawer(p.name + ' · ' + t('pSettings'), html);
+
+  el('s-save').addEventListener('click', function () {
+    var msg = el('s-msg');
+    api('/api/projects/' + id + '/settings', {
+      method: 'POST',
+      body: {
+        name: el('s-name').value.trim(),
+        branch: el('s-branch').value.trim(),
+        kind: el('s-kind').value,
+        buildCmd: el('s-build').value.trim(),
+        startCmd: el('s-start').value.trim(),
+        outDir: el('s-out').value.trim(),
+        autoRestart: el('s-restart').checked
+      }
+    }).then(function () { msg.className = 'msg ok'; msg.textContent = t('saved'); toast(t('saved')); return load(); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+  el('s-del').addEventListener('click', function () { closeDrawer(); confirmDelete(id); });
+  el('env-add').addEventListener('click', function () {
+    var k = el('env-k').value.trim(), v = el('env-v').value;
+    var msg = el('env-msg');
+    if (!k) { msg.className = 'msg err'; msg.textContent = t('envKey'); return; }
+    api('/api/projects/' + id + '/env', { method: 'POST', body: { key: k, value: v } })
+      .then(function () { toast(t('savedEnv')); return load().then(function () { projectSettings(id); }); })
+      .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+  });
+}
+function deleteEnv(id, key) {
+  api('/api/projects/' + id + '/env', { method: 'DELETE', body: { key: key } })
+    .then(function () { toast(t('envDeleted')); return load().then(function () { projectSettings(id); }); })
+    .catch(function (e) { toast((e && e.message) || t('err')); });
+}
+
+/* ---------- language, menu, routing ---------- */
+
+function applyLang(next) {
+  lang = next === 'en' ? 'en' : 'ar';
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+  document.documentElement.setAttribute('lang', lang);
+  document.documentElement.setAttribute('dir', lang === 'en' ? 'ltr' : 'rtl');
+  el('langBtn').textContent = lang === 'en' ? 'عربي' : 'EN';
+  el('langBtn').setAttribute('aria-label', lang === 'en' ? 'Switch to Arabic' : 'التبديل إلى الإنجليزية');
+  var nodes = document.querySelectorAll('[data-i18n]');
+  for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
+  el('searchInput').placeholder = t('search');
+  el('searchInput').setAttribute('aria-label', t('search'));
+  render();
+}
+function setView(name) {
+  if (VIEWS.indexOf(name) < 0) name = 'overview';
+  state.view = name;
+  render();
+  closeMobileMenu();
+  window.scrollTo(0, 0);
+}
+function currentViewFromHash() {
+  var h = (window.location.hash || '').replace(/^#\/?/, '');
+  return VIEWS.indexOf(h) >= 0 ? h : 'overview';
+}
+function closeMobileMenu() {
+  el('sidebar').classList.remove('open');
+  el('scrim').classList.remove('on');
+  el('menuBtn').setAttribute('aria-expanded', 'false');
+}
+function toggleAccountMenu(force) {
+  var menu = el('accountMenu');
+  var open = force === undefined ? menu.hidden : force;
+  menu.hidden = !open;
+  el('avatarBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function closeAllMenus() {
+  toggleAccountMenu(false);
+  var open = document.querySelectorAll('.kebab-menu');
+  for (var i = 0; i < open.length; i++) open[i].hidden = true;
+  var btns = document.querySelectorAll('.kebab-btn[aria-expanded="true"]');
+  for (var j = 0; j < btns.length; j++) btns[j].setAttribute('aria-expanded', 'false');
+}
+
+/* ---------- load ---------- */
+
+function load() {
+  return Promise.all([api('/api/me'), api('/api/platform')]).then(function (out) {
+    var me = out[0] || {};
+    var plat = out[1] || {};
+    state.me = me;
+    state.projects = plat.projects || [];
+    state.system = plat.system || null;
+    var initial = (me.name || me.email || '?').trim().charAt(0).toUpperCase();
+    el('avatarInit').textContent = initial;
+    el('sideAv').textContent = initial;
+    el('acctName').textContent = me.name || '—';
+    el('sideName').textContent = me.name || '—';
+    el('acctMail').textContent = me.email || '—';
+    el('sideMail').textContent = me.email || '—';
+    el('acctProv').textContent = me.provider === 'github' ? 'GitHub' : me.provider === 'google' ? 'Google' : (me.provider || '—');
+    render();
+    return state;
+  }).catch(function (err) {
+    if (err && err.message === 'unauthorized') return;
+    var v = el('view-' + state.view);
+    if (v) v.innerHTML = '<div class="card"><div class="empty-inline">' + t('err') + '</div></div>';
+  });
+}
+
+document.addEventListener('click', function (e) {
+  var target = e.target.closest ? e.target.closest('[data-act]') : null;
+  if (target) {
+    var act = target.getAttribute('data-act');
+    if (act === 'new') { closeAllMenus(); createModal('web'); return; }
+    if (act === 'new-kind') {
+      var kind = target.getAttribute('data-kind');
+      if (kind === 'database' || kind === 'cron') soonModal(kind); else createModal(kind);
+      return;
+    }
+    if (act === 'close-modal') { closeModal(); return; }
+    if (act === 'kebab') {
+      e.preventDefault();
+      var menu = target.parentNode.querySelector('.kebab-menu');
+      var wasOpen = menu && !menu.hidden;
+      closeAllMenus();
+      if (menu && !wasOpen) { menu.hidden = false; target.setAttribute('aria-expanded', 'true'); }
+      return;
+    }
+    if (act === 'redeploy') { closeAllMenus(); redeploy(target.getAttribute('data-project')); return; }
+    if (act === 'psettings') { closeAllMenus(); projectSettings(target.getAttribute('data-project')); return; }
+    if (act === 'del') { closeAllMenus(); confirmDelete(target.getAttribute('data-project')); return; }
+    if (act === 'logs') { openLogs(target.getAttribute('data-deploy'), target.getAttribute('data-project')); return; }
+    if (act === 'copy') { copyText(target.getAttribute('data-url')); return; }
+    if (act === 'reveal') { copyText(target.getAttribute('data-value')); return; }
+    if (act === 'env-del') { deleteEnv(target.getAttribute('data-project'), target.getAttribute('data-key')); return; }
+    if (act === 'lang') { applyLang(target.getAttribute('data-lang')); return; }
+    return;
+  }
+  if (!e.target.closest || !e.target.closest('.pop') && !e.target.closest('#avatarBtn')) toggleAccountMenu(false);
+  if (e.target.closest && e.target.closest('.kebab')) return;
+  var kb = document.querySelectorAll('.kebab-menu:not([hidden])');
+  for (var i = 0; i < kb.length; i++) { kb[i].hidden = true; var b = kb[i].parentNode.querySelector('.kebab-btn'); if (b) b.setAttribute('aria-expanded', 'false'); }
+});
+function copyText(text) {
+  if (!text) return;
+  var done = function () { toast(t('dmCopied')); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+  } else { fallbackCopy(text); done(); }
+}
+function fallbackCopy(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+el('avatarBtn').addEventListener('click', function (e) { e.stopPropagation(); toggleAccountMenu(); });
+el('acctSettings').addEventListener('click', function () { toggleAccountMenu(false); });
+el('menuBtn').addEventListener('click', function () {
+  var open = !el('sidebar').classList.contains('open');
+  el('sidebar').classList.toggle('open', open);
+  el('scrim').classList.toggle('on', open);
+  el('menuBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+el('scrim').addEventListener('click', closeMobileMenu);
+el('overlay').addEventListener('click', function () { if (!el('modal').hidden) closeModal(); else closeDrawer(); });
+el('modalX').addEventListener('click', closeModal);
+el('drawerX').addEventListener('click', closeDrawer);
+el('langBtn').addEventListener('click', function () { applyLang(lang === 'en' ? 'ar' : 'en'); });
+el('newBtn').addEventListener('click', function () { createModal('web'); });
+el('searchInput').addEventListener('input', function () {
+  state.query = el('searchInput').value;
+  if (state.view !== 'projects') { window.location.hash = '#/projects'; state.view = 'projects'; }
+  render();
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    if (!el('modal').hidden) closeModal();
+    else if (el('drawer').classList.contains('on')) closeDrawer();
+    else { closeAllMenus(); closeMobileMenu(); }
+  }
+});
+window.addEventListener('hashchange', function () { setView(currentViewFromHash()); });
+
+window.__marfa = { reload: load, state: state, render: render, setView: setView };
+
+applyLang(lang);
+state.view = currentViewFromHash();
+load();
