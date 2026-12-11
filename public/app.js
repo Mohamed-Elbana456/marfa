@@ -175,6 +175,12 @@ var D2 = {
   ,
   "متابعة عبر GitHub":"Continue with GitHub",
   "متابعة عبر Google":"Continue with Google",
+  "حساب جديد":"New account",
+  "إنشاء الحساب":"Create account",
+  "الاسم":"Name",
+  "الاسم (اختياري)":"Name (optional)",
+  "كلمة المرور":"Password",
+  "8 حروف على الأقل.":"At least 8 characters.",
   "تسجيل الخروج":"Sign out"
 };
 var DICT={},k;
@@ -679,19 +685,138 @@ if(newBtn&&newMenu){
   });
 }
 
-/* ---------- signup page ---------- */
+/* ---------- signup page: email + password ---------- */
 function initSignup(){
-  var n=document.getElementById("notice");
-  if(!n) return;
-  var ok=document.getElementById("notice-ok");
-  function open(){
-    n.hidden=false;
-    if(ok) ok.focus();
+  var form=document.getElementById("email-form");
+  if(!form) return;
+
+  var mode="signup", busy=false;
+  var err=document.getElementById("form-err");
+  var submit=document.getElementById("email-submit");
+  var nameField=document.getElementById("name-field");
+  var nameInput=document.getElementById("name");
+  var mail=document.getElementById("mail");
+  var pw=document.getElementById("pw");
+  var hint=document.getElementById("pw-hint");
+  var altText=document.getElementById("alt-text");
+  var altSwitch=document.getElementById("alt-switch");
+  var h1=document.querySelector(".card h1");
+  var sub=document.querySelector(".card .sub");
+  var tabs=[document.getElementById("mode-signup"),document.getElementById("mode-signin")];
+
+  var COPY={
+    signup:{
+      ar:{h1:"أنشئ حسابك في MARFA",sub:"حساب واحد لكل المشاريع.",submit:"إنشاء الحساب",altText:"لديك حساب بالفعل؟",altSwitch:"تسجيل الدخول",ac:"new-password",working:"بنعمل الحساب…"},
+      en:{h1:"Create your MARFA account",sub:"One account for every project.",submit:"Create account",altText:"Already have an account?",altSwitch:"Sign in",ac:"new-password",working:"Creating account…"}
+    },
+    signin:{
+      ar:{h1:"تسجيل الدخول إلى MARFA",sub:"أهلاً بيك تاني.",submit:"تسجيل الدخول",altText:"معندكش حساب؟",altSwitch:"اعمل حساب جديد",ac:"current-password",working:"بندخّلك…"},
+      en:{h1:"Sign in to MARFA",sub:"Welcome back.",submit:"Sign in",altText:"No account yet?",altSwitch:"Create one",ac:"current-password",working:"Signing in…"}
+    }
+  };
+
+  var MSG={
+    invalid_email:{ar:"الإيميل مش صحيح. اكتبه بالشكل name@example.com.",en:"That email doesn't look right. Write it as name@example.com."},
+    weak_password:{ar:"كلمة المرور لازم 8 حروف على الأقل.",en:"The password needs at least 8 characters."},
+    invalid_password:{ar:"كلمة المرور طويلة أوي.",en:"That password is too long."},
+    invalid_input:{ar:"اكتب الإيميل وكلمة المرور.",en:"Enter the email and the password."},
+    invalid_credentials:{ar:"البريد أو كلمة المرور غير صحيحة.",en:"Wrong email or password."},
+    email_taken:{ar:"في حساب بالإيميل ده بالفعل. بدّل لتسجيل الدخول.",en:"That email already has an account. Switch to sign in."},
+    too_many_attempts:{ar:"محاولات كتير. استنى ربع ساعة وجرب تاني.",en:"Too many attempts. Wait 15 minutes and try again."},
+    storage_failed:{ar:"مش قادرين نحفظ الحساب دلوقتي. جرب تاني.",en:"We couldn't save the account just now. Try again."},
+    invalid_body:{ar:"مش قادرين نقرا البيانات. جرب تاني.",en:"We couldn't read that. Try again."},
+    network:{ar:"الاتصال قطع. جرب تاني.",en:"The connection dropped. Try again."}
+  };
+
+  function lang(){ return (window.MARFA_state&&window.MARFA_state.lang==="en")?"en":"ar"; }
+  function copy(){ return COPY[mode][lang()]; }
+  function message(code,data){
+    if(code==="use_oauth"){
+      var names=((data&&data.providers)||[]).map(function(p){ return p==="google"?"Google":p==="github"?"GitHub":p; });
+      var who=names.length?names.join(" / "):"GitHub / Google";
+      return lang()==="en"
+        ? "That email signs in with "+who+". Use the "+who+" button above."
+        : "الإيميل ده مسجّل بـ "+who+". استخدم الزرار اللي فوق.";
+    }
+    var m=MSG[code]||MSG.invalid_body;
+    return m[lang()]||m.ar;
   }
-  qa("[data-open-notice]",document).forEach(function(b){ b.addEventListener("click",open); });
-  var f=document.getElementById("email-form");
-  if(f) f.addEventListener("submit",function(e){ e.preventDefault(); open(); });
-  if(ok) ok.addEventListener("click",function(){ n.hidden=true; });
+  function showError(text){ err.textContent=text; err.hidden=false; }
+  function clearError(){ err.hidden=true; err.textContent=""; }
+
+  function paint(){
+    var c=copy();
+    if(h1) h1.textContent=c.h1;
+    if(sub) sub.textContent=c.sub;
+    submit.textContent=c.submit;
+    altText.textContent=c.altText;
+    altSwitch.textContent=c.altSwitch;
+    pw.setAttribute("autocomplete",c.ac);
+    nameField.hidden = mode!=="signup";
+    hint.hidden = mode!=="signup";
+    for(var i=0;i<tabs.length;i++){
+      var b=tabs[i];
+      if(!b) continue;
+      var on=b.getAttribute("data-mode")===mode;
+      b.classList.toggle("on",on);
+      b.setAttribute("aria-selected",on?"true":"false");
+    }
+  }
+
+  function setMode(next){
+    if(next===mode) return;
+    mode=next;
+    pw.value="";
+    clearError();
+    paint();
+    if(mail&&mail.value&&pw.focus) pw.focus();
+  }
+
+  for(var i=0;i<tabs.length;i++){
+    (function(b){
+      if(!b) return;
+      b.addEventListener("click",function(e){ e.preventDefault(); setMode(b.getAttribute("data-mode")); });
+    })(tabs[i]);
+  }
+  if(altSwitch) altSwitch.addEventListener("click",function(e){
+    e.preventDefault();
+    setMode(mode==="signup"?"signin":"signup");
+  });
+
+  form.addEventListener("submit",function(e){
+    e.preventDefault();
+    if(busy) return;
+    clearError();
+    var email=(mail.value||"").trim();
+    var pass=pw.value||"";
+    var nm=(nameInput&&nameInput.value||"").trim();
+    if(!email||email.indexOf("@")<1||email.indexOf(".")<0) return showError(message("invalid_email"));
+    if(mode==="signup"&&pass.length<8) return showError(message("weak_password"));
+    if(!pass) return showError(message("invalid_input"));
+
+    busy=true;
+    submit.disabled=true;
+    submit.textContent=copy().working;
+    var payload = mode==="signup" ? {name:nm,email:email,password:pass} : {email:email,password:pass};
+    fetch(mode==="signup"?"/api/signup":"/api/signin",{
+      method:"POST",
+      credentials:"same-origin",
+      headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify(payload)
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ return {ok:r.ok,data:d||{}}; });
+    }).then(function(out){
+      if(out.ok){ window.location.href="/app.html"; return; }
+      busy=false; submit.disabled=false; submit.textContent=copy().submit;
+      showError(message(out.data.error,out.data));
+    }).catch(function(){
+      busy=false; submit.disabled=false; submit.textContent=copy().submit;
+      showError(message("network"));
+    });
+  });
+
+  window.MARFA_render=paint;
+  paint();
 }
 
 
@@ -707,7 +832,7 @@ function initSession(){
     var av=document.getElementById("s-av");
     if(av){
       av.textContent=(name.trim().charAt(0)||"?").toUpperCase();
-      av.title=(d.provider==="google")?"Google":"GitHub";
+      av.title=(d.provider==="google")?"Google":(d.provider==="email")?"Email":"GitHub";
       av.setAttribute("data-provider",d.provider||"");
     }
     var n=document.getElementById("s-name"); if(n){ n.textContent=name; n.title=name; }
