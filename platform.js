@@ -880,8 +880,37 @@ module.exports = function createPlatform(opts) {
     }
   }
   const ready = store.loadRemote().then(() => {
+    // Whatever was live when the old container died comes back on its own,
+    // before anyone visits. A visitor must never be what triggers a rebuild.
+    const wasLive = [];
+    for (const project of store.data.projects) {
+      for (const deploy of project.deploys) {
+        if (project.activeDeployId === deploy.id
+          && ['live', 'restarting', 'starting'].includes(deploy.status)
+          && deploy.commit && /^[0-9a-f]{7,40}$/i.test(deploy.commit)) {
+          wasLive.push({ project, deploy });
+        }
+      }
+    }
     markStaleDeploys();
     store.save();
+    if (!wasLive.length) return;
+    console.log(`platform: bringing ${wasLive.length} project(s) back after the restart`);
+    (async () => {
+      for (const item of wasLive) {
+        bus.append(item.deploy.id, 'boot: rebuilding this project because the instance restarted', 'sys');
+        try {
+          const rebuilt = await engine.run(item.project, {
+            commit: item.deploy.commit,
+            message: item.deploy.message,
+            reason: 'boot rebuild',
+          });
+          bus.append(item.deploy.id, `boot: ${rebuilt.status}`, 'sys');
+        } catch (err) {
+          bus.append(item.deploy.id, `boot rebuild failed: ${String(err.message).slice(0, 200)}`, 'err');
+        }
+      }
+    })();
   });
 
   // Put idle apps to sleep. Their build stays on disk, so the next request
