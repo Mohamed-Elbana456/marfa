@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var state = { projects: [], system: null, currentId: null, es: null, esDeployId: null, pollTimer: null, lang: 'ar' };
+  var state = { projects: [], system: null, currentId: null, es: null, esDeployId: null, pollTimer: null, lang: 'ar', pending: null };
 
   var I18N = {
     ar: {
@@ -16,7 +16,7 @@
       thCommit: 'الكوميت', thStatus: 'الحالة', thWhen: 'الوقت',
       envNote: 'المتغيّرات دي بتتحط في بيئة البناء والتشغيل. بعد ما تضيف واحد، اضغط «انشر تاني» عشان التطبيق يقراه.',
       add: 'أضف', save: 'احفظ', deleteProject: 'امسح المشروع', serverTitle: 'الخادم',
-      confirmShort: 'أكيد؟', needKey: 'اكتب اسم المتغيّر الأول.',
+      confirmYes: 'أكيد، نفّذ', confirmNo: 'إلغاء', needKey: 'اكتب اسم المتغيّر الأول.',
       startCmd: 'أمر التشغيل', buildCmd: 'أمر البناء', outDir: 'مجلد المخرجات',
       live: 'شغّال', failed: 'فشل', building: 'بيتبني', cloning: 'بيتحمّل', starting: 'بيبدأ', queued: 'في الطابور',
       stopped: 'واقف', crashed: 'وقع', superseded: 'اتبدّل', restarting: 'بيرجع', asleep: 'نايم',
@@ -44,7 +44,7 @@
       thCommit: 'Commit', thStatus: 'Status', thWhen: 'When',
       envNote: 'These go into the build and run environment. After adding one, press Redeploy so the app reads it.',
       add: 'Add', save: 'Save', deleteProject: 'Delete project', serverTitle: 'Server',
-      confirmShort: 'Sure?', needKey: 'Type the variable name first.',
+      confirmYes: 'Yes, do it', confirmNo: 'Cancel', needKey: 'Type the variable name first.',
       startCmd: 'Start command', buildCmd: 'Build command', outDir: 'Output dir',
       live: 'live', failed: 'failed', building: 'building', cloning: 'downloading', starting: 'starting', queued: 'queued',
       stopped: 'stopped', crashed: 'crashed', superseded: 'superseded', restarting: 'restarting', asleep: 'asleep',
@@ -197,21 +197,18 @@
     el('sOut').value = p.outDir || '';
   }
 
-  // A second press confirms. window.confirm is dismissed silently in some
-  // browsers, which turns a destructive button into a dead one.
-  var armed = null;
+  // Destructive actions swap the button for a confirm/cancel pair instead of
+  // calling window.confirm, which some browsers dismiss silently. The confirm
+  // is a different element, so the click that opened it cannot also fire it.
+  function pendingIs(kind, id) {
+    return Boolean(state.pending && state.pending.kind === kind && state.pending.id === id);
+  }
 
-  function armButton(button, key, onConfirm) {
-    if (armed && armed.key === key) {
-      armed = null;
-      button.removeAttribute('data-armed');
-      onConfirm();
-      return;
-    }
-    if (armed) armed.button.removeAttribute('data-armed');
-    armed = { key: key, button: button };
-    button.setAttribute('data-armed', '1');
-    button.textContent = t('confirmShort');
+  function clearPending() {
+    if (!state.pending) return;
+    state.pending = null;
+    var p = current();
+    if (p) { renderDeploys(p); renderEnv(p); }
   }
 
   function renderDeploys(p) {
@@ -219,9 +216,11 @@
       var actions = '<a class="btn ghost sm" href="/d/' + esc(d.id) + '/" target="_blank" rel="noopener">' + esc(t('open')) + '</a> ' +
         '<button class="btn ghost sm" data-log="' + esc(d.id) + '">' + esc(t('logs')) + '</button>';
       if (d.id !== p.activeDeployId && d.commit) {
-        actions += ' <button class="btn ghost sm" data-rollback="' + esc(d.id) + '">' + esc(t('rollback')) + '</button>';
+        actions += pendingIs('rollback', d.id)
+          ? ' <button class="btn sm" data-confirm-rollback="' + esc(d.id) + '">' + esc(t('confirmYes')) + '</button>' +
+            ' <button class="btn ghost sm" data-cancel="1">' + esc(t('confirmNo')) + '</button>'
+          : ' <button class="btn ghost sm" data-rollback="' + esc(d.id) + '">' + esc(t('rollback')) + '</button>';
       }
-      if (armed && armed.button && !document.body.contains(armed.button)) armed = null;
       return '<tr><td><span class="commit">' + esc((d.commit || '').slice(0, 7)) + '</span><div class="msg">' + esc(d.message || d.reason || '') + '</div></td>' +
         '<td><span class="pill ' + statusClass(d.status) + '">' + esc(t(d.status) || d.status) + '</span></td>' +
         '<td><span class="when">' + esc(ago(d.startedAt)) + '</span></td>' +
@@ -233,8 +232,12 @@
   function renderEnv(p) {
     var keys = Object.keys(p.env || {});
     el('envList').innerHTML = keys.length ? keys.map(function (k) {
+      var action = pendingIs('env', k)
+        ? '<button class="btn sm" data-confirm-delenv="' + esc(k) + '">' + esc(t('confirmYes')) + '</button>' +
+          '<button class="btn ghost sm" data-cancel="1">' + esc(t('confirmNo')) + '</button>'
+        : '<button class="btn ghost sm" data-delenv="' + esc(k) + '">✕</button>';
       return '<div class="envrow"><span class="k">' + esc(k) + '</span><span class="v">' + esc(p.env[k]) + '</span>' +
-        '<button class="btn ghost sm" data-delenv="' + esc(k) + '">✕</button></div>';
+        '<span style="display:flex;gap:6px">' + action + '</span></div>';
     }).join('') : '<p class="note">—</p>';
   }
 
@@ -355,33 +358,44 @@
   // ---------- events ----------
 
   document.addEventListener('click', function (ev) {
-    var target = ev.target.closest ? ev.target.closest('[data-pid],[data-pane],[data-log],[data-rollback],[data-delenv],.lang-sw button') : null;
+    var target = ev.target.closest ? ev.target.closest('[data-pid],[data-pane],[data-log],[data-rollback],[data-confirm-rollback],[data-cancel],[data-delenv],[data-confirm-delenv],.lang-sw button') : null;
     if (!target) return;
     if (target.matches('.lang-sw button')) { state.lang = target.getAttribute('data-lang'); applyLang(); return; }
     if (target.hasAttribute('data-pid')) { selectProject(target.getAttribute('data-pid')); return; }
     if (target.hasAttribute('data-pane')) { switchPane(target.getAttribute('data-pane')); return; }
     if (target.hasAttribute('data-log')) { switchPane('logs'); openLog(target.getAttribute('data-log'), false); return; }
     if (target.hasAttribute('data-rollback')) {
-      var id = target.getAttribute('data-rollback');
+      state.pending = { kind: 'rollback', id: target.getAttribute('data-rollback') };
       var p = current();
-      if (!p) return;
-      armButton(target, 'rollback:' + id, function () {
-        target.disabled = true;
-        api('/api/projects/' + p.id + '/rollback', { method: 'POST', body: JSON.stringify({ deployId: id }) })
-          .then(function (body) { switchPane('logs'); openLog(body.deployId, true); load(); })
-          .catch(function (err) { el('ovMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; target.disabled = false; });
-      });
+      if (p) renderDeploys(p);
       return;
     }
-    if (target.hasAttribute('data-delenv')) {
-      var key = target.getAttribute('data-delenv');
+    if (target.hasAttribute('data-confirm-rollback')) {
+      var id = target.getAttribute('data-confirm-rollback');
       var proj = current();
       if (!proj) return;
-      armButton(target, 'env:' + key, function () {
-        api('/api/projects/' + proj.id + '/env', { method: 'DELETE', body: JSON.stringify({ key: key }) })
-          .then(load)
-          .catch(function (err) { el('envMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
-      });
+      state.pending = null;
+      target.disabled = true;
+      api('/api/projects/' + proj.id + '/rollback', { method: 'POST', body: JSON.stringify({ deployId: id }) })
+        .then(function (body) { switchPane('logs'); openLog(body.deployId, true); load(); })
+        .catch(function (err) { el('ovMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; target.disabled = false; });
+      return;
+    }
+    if (target.hasAttribute('data-cancel')) { clearPending(); return; }
+    if (target.hasAttribute('data-delenv')) {
+      state.pending = { kind: 'env', id: target.getAttribute('data-delenv') };
+      var proj = current();
+      if (proj) renderEnv(proj);
+      return;
+    }
+    if (target.hasAttribute('data-confirm-delenv')) {
+      var key = target.getAttribute('data-confirm-delenv');
+      var owner = current();
+      if (!owner) return;
+      state.pending = null;
+      api('/api/projects/' + owner.id + '/env', { method: 'DELETE', body: JSON.stringify({ key: key }) })
+        .then(load)
+        .catch(function (err) { el('envMsg').innerHTML = '<div class="err">' + esc(err.message) + '</div>'; });
     }
   });
 
