@@ -28,6 +28,32 @@ const PORT_SPAN = 40;
 const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
+const EVENT_LIMIT = 200;
+
+function dayKey(d) {
+  const x = d || new Date();
+  return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+}
+function browserOf(ua) {
+  const s2 = String(ua || '');
+  if (/Edg\//.test(s2)) return 'Edge';
+  if (/OPR\//.test(s2)) return 'Opera';
+  if (/Chrome\//.test(s2)) return 'Chrome';
+  if (/Safari\//.test(s2)) return 'Safari';
+  if (/Firefox\//.test(s2)) return 'Firefox';
+  if (/curl|wget|node|python|bot|crawler/i.test(s2)) return 'Other';
+  return 'Unknown';
+}
+function deviceOf(ua) {
+  const s2 = String(ua || '');
+  if (/iPad|Tablet/i.test(s2)) return 'Tablet';
+  if (/Mobile|Android|iPhone/i.test(s2)) return 'Mobile';
+  return 'Desktop';
+}
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
 function fieldSet(field, min, max) {
   if (!field || field === '*') return null;
   const out = new Set();
@@ -734,12 +760,14 @@ class Engine {
       deploy.finishedAt = nowIso();
       deploy.url = `/p/${project.slug}/`;
       this.store.save();
+      try { addEvent('deploy_ok', project, 'deployed ' + String(deploy.commit || '').slice(0, 7) + ' and went live'); } catch (e) { /* best effort */ }
       log(`live at ${deploy.url}`, 'sys');
       log(`build finished in ${Math.round((Date.now() - Date.parse(deploy.startedAt)) / 1000)}s`, 'sys');
       this.cleanup(project, deploy);
       return deploy;
     } catch (err) {
       deploy.status = 'failed';
+      try { addEvent('deploy_failed', project, String(deploy.error || 'the build failed').slice(0, 160)); } catch (e) { /* best effort */ }
       deploy.error = String(err.message || err).slice(0, 400);
       deploy.finishedAt = nowIso();
       this.store.save();
@@ -1103,6 +1131,92 @@ module.exports = function createPlatform(opts) {
   const cronTimer = setInterval(cronTick, 20000);
   if (cronTimer.unref) cronTimer.unref();
 
+  function ensureShape() {
+    store.data.events = store.data.events || [];
+    store.data.feedback = store.data.feedback || [];
+    store.data.tokens = store.data.tokens || [];
+    store.data.metrics = store.data.metrics || {};
+  }
+  ensureShape();
+
+  function addEvent(kind, project, message) {
+    ensureShape();
+    store.data.events.unshift({
+      id: rid('e'), at: nowIso(), kind,
+      projectId: project ? project.id : null,
+      projectName: project ? project.name : null,
+      message: String(message || '').slice(0, 240),
+    });
+    store.data.events = store.data.events.slice(0, EVENT_LIMIT);
+    store.save();
+  }
+
+  // Real request accounting for the project traffic we serve ourselves.
+  let metricsDirty = false;
+  const metricsTimer = setInterval(() => {
+    if (!metricsDirty) return;
+    metricsDirty = false;
+    try { store.save(); } catch (e) { /* keep going */ }
+  }, 15000);
+  if (metricsTimer.unref) metricsTimer.unref();
+
+  function recordHit(project, req, status, bytes) {
+    ensureShape();
+    const day = dayKey();
+    const bucket = store.data.metrics[day] || (store.data.metrics[day] = {});
+    const m = bucket[project.id] || (bucket[project.id] = {
+      requests: 0, bytes: 0, ok: 0, errors: 0, paths: {}, browsers: {}, devices: {}, countries: {},
+    });
+    m.requests += 1;
+    m.bytes += bytes || 0;
+    if (status >= 400) m.errors += 1; else m.ok += 1;
+    const path = String(req.url || '/').split('?')[0].slice(0, 80);
+    m.paths[path] = (m.paths[path] || 0) + 1;
+    const ua = req.headers['user-agent'];
+    const b = browserOf(ua);
+    m.browsers[b] = (m.browsers[b] || 0) + 1;
+    const dv = deviceOf(ua);
+    m.devices[dv] = (m.devices[dv] || 0) + 1;
+    const country = req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'] || '';
+    const key = country ? String(country).toUpperCase().slice(0, 2) : 'Unknown';
+    m.countries[key] = (m.countries[key] || 0) + 1;
+    // keep the store from growing without bound
+    const days = Object.keys(store.data.metrics).sort();
+    while (days.length > 30) delete store.data.metrics[days.shift()];
+    metricsDirty = true;
+  }
+
+  function metricsFor(projectId, fromDay, toDay) {
+    ensureShape();
+    const out = { requests: 0, bytes: 0, ok: 0, errors: 0, paths: {}, browsers: {}, devices: {}, countries: {}, days: [] };
+    const days = Object.keys(store.data.metrics).sort();
+    for (const day of days) {
+      if (fromDay && day < fromDay) continue;
+      if (toDay && day > toDay) continue;
+      const m = store.data.metrics[day][projectId];
+      if (!m) continue;
+      out.days.push({ day, requests: m.requests, bytes: m.bytes });
+      out.requests += m.requests; out.bytes += m.bytes; out.ok += m.ok; out.errors += m.errors;
+      for (const k of ['paths', 'browsers', 'devices', 'countries']) {
+        for (const key of Object.keys(m[k] || {})) out[k][key] = (out[k][key] || 0) + m[k][key];
+      }
+    }
+    return out;
+  }
+
+  function tokenFromRequest(req) {
+    ensureShape();
+    const header = String(req.headers.authorization || '');
+    const raw = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!raw) return null;
+    const hash = hashToken(raw);
+    const token = store.data.tokens.find((t) => t.hash === hash);
+    if (!token) return null;
+    token.lastUsedAt = nowIso();
+    store.save();
+    return token;
+  }
+
   function appHost() {
     try { return new URL(process.env.BASE_URL || 'https://marfa.onrender.com').host.toLowerCase(); }
     catch { return 'marfa.onrender.com'; }
@@ -1156,6 +1270,8 @@ module.exports = function createPlatform(opts) {
       store: { where: store.lastSync.where, remote: store.remote, lastSync: store.lastSync },
       tokenConfigured: Boolean(process.env.GITHUB_TOKEN),
       projects: store.data.projects.length,
+      region: process.env.RENDER_REGION || process.env.MARFA_REGION || 'render-default',
+      host: appHost(),
     };
   }
 
@@ -1191,6 +1307,19 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
+    // Terminal deploys: a project token in the Authorization header starts a build.
+    if (p === '/api/hooks/deploy' && (req.method || 'GET') === 'POST') {
+      const token = tokenFromRequest(req);
+      if (!token) { json(res, 401, { error: 'invalid token' }); return true; }
+      let body = {};
+      try { body = await readBody(req); } catch (e) { body = {}; }
+      const project = token.projectId ? engine.project(token.projectId) : (body.projectId ? engine.project(body.projectId) : null);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      const deploy = engine.startAsync(project, { reason: 'token deploy from ' + token.name });
+      json(res, 202, { deployId: deploy.id, status: deploy.status, project: project.slug });
+      return true;
+    }
+
     if (p === '/deploy.html') {
       if (!getSession(req)) { res.writeHead(302, { Location: '/' }); res.end(); return true; }
       return false;
@@ -1212,6 +1341,63 @@ module.exports = function createPlatform(opts) {
     }
 
     if (p === '/api/platform/system' && method === 'GET') { json(res, 200, systemView()); return true; }
+
+    if (p === '/api/events' && method === 'GET') {
+      ensureShape();
+      json(res, 200, { events: store.data.events.slice(0, 60) });
+      return true;
+    }
+
+    if (p === '/api/feedback' && method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      const text = String(body.text || '').trim().slice(0, 2000);
+      if (!text) { json(res, 400, { error: 'Write something first' }); return true; }
+      ensureShape();
+      store.data.feedback.unshift({ id: rid('f'), at: nowIso(), email: session.email || '', text });
+      store.data.feedback = store.data.feedback.slice(0, 200);
+      store.save();
+      json(res, 201, { ok: true });
+      return true;
+    }
+
+    if (p === '/api/tokens') {
+      ensureShape();
+      if (method === 'GET') {
+        json(res, 200, { tokens: store.data.tokens.map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt || null })) });
+        return true;
+      }
+      if (method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const name = String(body.name || '').trim().slice(0, 40) || 'token';
+        const raw = 'marfa_' + crypto.randomBytes(24).toString('hex');
+        const token = { id: rid('k'), name, hash: hashToken(raw), createdAt: nowIso(), lastUsedAt: null };
+        store.data.tokens.unshift(token);
+        store.save();
+        json(res, 201, { token: raw, id: token.id, name });
+        return true;
+      }
+    }
+    if (p === '/api/tokens/delete' && method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      ensureShape();
+      store.data.tokens = store.data.tokens.filter((t) => t.id !== body.id);
+      store.save();
+      json(res, 200, { deleted: true });
+      return true;
+    }
+
+    const metricsRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/metrics$/);
+    if (metricsRoute && method === 'GET') {
+      const project = engine.project(metricsRoute[1]);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') || 7)));
+      const from = new Date(Date.now() - (days - 1) * 86400000);
+      json(res, 200, metricsFor(project.id, dayKey(from), dayKey(new Date())));
+      return true;
+    }
 
     if (p === '/api/projects' && method === 'POST') {
       let body;
@@ -1525,6 +1711,16 @@ module.exports = function createPlatform(opts) {
   }
 
   async function serveDeploy(deploy, project, req, res, prefix) {
+    const statusRef = { code: 200 };
+    let sent = 0;
+    const writeHead = res.writeHead.bind(res);
+    res.writeHead = (code, ...rest) => { statusRef.code = code; return writeHead(code, ...rest); };
+    const end = res.end.bind(res);
+    res.end = (chunk, ...rest) => {
+      if (chunk) { try { sent += Buffer.byteLength(chunk); } catch (e) { /* ignore */ } }
+      try { recordHit(project, req, statusRef.code, sent); } catch (e) { /* ignore */ }
+      return end(chunk, ...rest);
+    };
     const rest = req.url.slice(prefix.length) || '/';
     const target = rest.startsWith('/') ? rest : `/${rest}`;
 
