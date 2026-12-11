@@ -345,7 +345,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--input-fo
 .overlay{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.68);display:none}
 .overlay.on{display:block}
 .modal{
-  position:fixed;z-index:80;top:50%;inset-inline-start:50%;transform:translate(-50%,-50%);
+  position:fixed;z-index:80;top:50%;left:50%;right:auto;transform:translate(-50%,-50%);
   width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 60px);overflow:auto;
   background:var(--card);border:1px solid var(--line);border-radius:12px;
 }
@@ -381,7 +381,7 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
 .logbox .ln.ok .body{color:var(--live)}
 
 .toast{
-  position:fixed;z-index:90;bottom:20px;inset-inline-start:50%;transform:translateX(-50%);
+  position:fixed;z-index:90;bottom:20px;left:50%;right:auto;transform:translateX(-50%);
   background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:8px;
   padding:10px 16px;font-size:13px;box-shadow:0 20px 40px -20px rgba(0,0,0,.9);
 }
