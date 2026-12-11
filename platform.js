@@ -760,7 +760,13 @@ class Engine {
         this.store.save();
         const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
         const install = lock ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund';
-        await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
+        try {
+          await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
+        } catch (installErr) {
+          if (!/exited with code 127/.test(String(installErr && installErr.message))) throw installErr;
+          this.log(deploy.id, 'install failed on a lifecycle script (exit 127); retrying with --ignore-scripts', 'sys');
+          await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
+        }
         if (hasBuild) await this.exec(deploy, dir, buildCmd, env, BUILD_TIMEOUT_MS);
       } else if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
         deploy.status = 'building';
