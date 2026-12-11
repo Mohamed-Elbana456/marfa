@@ -1646,6 +1646,68 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
+    // The GitHub card: read a repo and its branches before creating anything.
+    // Works with no account for public repos; a server token covers private ones.
+    if (p === '/api/github/status' && method === 'GET') {
+      json(res, 200, {
+        oauthConfigured: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
+        tokenConfigured: Boolean(process.env.GITHUB_TOKEN),
+      });
+      return true;
+    }
+
+    if (p === '/api/github/repo' && method === 'GET') {
+      const parsed = parseRepo(url.searchParams.get('input') || '');
+      if (!parsed) { json(res, 400, { error: 'Enter a repo link like https://github.com/owner/repo' }); return true; }
+      const token = process.env.GITHUB_TOKEN || '';
+      const headers = ghHeaders(token);
+      const full = `${parsed.owner}/${parsed.repo}`;
+      let infoRes;
+      try {
+        infoRes = await fetch(`https://api.github.com/repos/${full}`, { headers });
+      } catch (err) {
+        json(res, 502, { error: 'GitHub did not answer; try again' });
+        return true;
+      }
+      if (infoRes.status === 404) {
+        json(res, 404, { error: `${full} is not there, or it is private and no GitHub token is set` });
+        return true;
+      }
+      if (infoRes.status === 403 || infoRes.status === 429) {
+        json(res, 429, { error: 'GitHub rate limit hit; wait a minute and try again' });
+        return true;
+      }
+      if (!infoRes.ok) { json(res, 502, { error: `GitHub answered ${infoRes.status}` }); return true; }
+      const info = await infoRes.json();
+      let branches = [];
+      try {
+        const brRes = await fetch(`https://api.github.com/repos/${full}/branches?per_page=100`, { headers });
+        if (brRes.ok) {
+          const list = await brRes.json();
+          if (Array.isArray(list)) branches = list.map((b) => b.name).filter(Boolean);
+        }
+      } catch { /* fall through to the git protocol */ }
+      if (!branches.length) {
+        try {
+          const heads = await refsFromGitProtocol(parsed.owner, parsed.repo, token);
+          if (heads) branches = Object.keys(heads);
+        } catch { /* no branches to offer */ }
+      }
+      const defaultBranch = info.default_branch || 'main';
+      if (!branches.includes(defaultBranch)) branches.unshift(defaultBranch);
+      json(res, 200, {
+        owner: parsed.owner,
+        repo: parsed.repo,
+        fullName: info.full_name || full,
+        private: Boolean(info.private),
+        description: String(info.description || '').slice(0, 200),
+        defaultBranch,
+        branches: branches.slice(0, 100),
+        repoUrl: `https://github.com/${full}`,
+      });
+      return true;
+    }
+
     if (p === '/api/projects' && method === 'POST') {
       let body;
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
