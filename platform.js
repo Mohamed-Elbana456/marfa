@@ -23,6 +23,52 @@ const PORT_BASE = Number(process.env.MARFA_PORT_BASE || 4100);
 const IDLE_MS = Number(process.env.MARFA_IDLE_MS || 10 * 60 * 1000);
 const PORT_SPAN = 40;
 
+// ---------- small data products: per-project tables and scheduled jobs ----------
+const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
+const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
+
+function fieldSet(field, min, max) {
+  if (!field || field === '*') return null;
+  const out = new Set();
+  for (const part of String(field).split(',')) {
+    const step = part.match(/^\*\/(\d+)$/);
+    if (step) { const n = Number(step[1]); if (!n) return null; for (let v = min; v <= max; v += n) out.add(v); continue; }
+    const range = part.match(/^(\d+)-(\d+)$/);
+    if (range) { for (let v = Number(range[1]); v <= Number(range[2]); v++) out.add(v); continue; }
+    if (/^\d+$/.test(part)) { out.add(Number(part)); continue; }
+    return null;
+  }
+  return out;
+}
+function cronMatches(expr, d) {
+  const parts = String(expr || '').trim().split(/\s+/);
+  if (parts.length !== 5) return false;
+  const m = fieldSet(parts[0], 0, 59), h = fieldSet(parts[1], 0, 23);
+  const dom = fieldSet(parts[2], 1, 31), mon = fieldSet(parts[3], 1, 12), dow = fieldSet(parts[4], 0, 6);
+  if (m && !m.has(d.getMinutes())) return false;
+  if (h && !h.has(d.getHours())) return false;
+  if (dom && !dom.has(d.getDate())) return false;
+  if (mon && !mon.has(d.getMonth() + 1)) return false;
+  if (dow && !dow.has(d.getDay())) return false;
+  return true;
+}
+function validSchedule(expr) {
+  const parts = String(expr || '').trim().split(/\s+/);
+  if (parts.length !== 5) return false;
+  const bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]];
+  for (let i = 0; i < 5; i++) {
+    const set = fieldSet(parts[i], bounds[i][0], bounds[i][1]);
+    if (!set && parts[i] !== '*') return false;
+  }
+  return true;
+}
+function cleanName(value, max) {
+  const name = String(value || '').trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name)) return null;
+  if (name.length > max) return null;
+  return name;
+}
+
 function nowIso() { return new Date().toISOString(); }
 function rid(prefix) { return `${prefix}_${crypto.randomBytes(8).toString('hex')}`; }
 
@@ -973,8 +1019,87 @@ module.exports = function createPlatform(opts) {
       })),
       url: project.slug ? `/p/${project.slug}/` : null,
       running: project.deploys.some((d) => runner.running.has(d.id)),
+      tables: (project.tables || []).map((t) => ({ id: t.id, name: t.name, columns: t.columns || [], rowCount: (t.rows || []).length })),
+      crons: (project.crons || []).map((c) => ({
+        id: c.id, name: c.name, schedule: c.schedule, command: c.command,
+        enabled: c.enabled !== false, lastRunAt: c.lastRunAt || null, lastStatus: c.lastStatus || null,
+        lastOutput: (c.runs && c.runs[0] && c.runs[0].output) || '', runs: (c.runs || []).slice(0, CRON_LIMITS.runsKept),
+      })),
     };
   }
+
+  // ---------- scheduled jobs: real child processes, real output ----------
+  function runCron(project, cron, trigger) {
+    const startedAt = nowIso();
+    const runId = rid('r');
+    const dir = path.join(dataDir, 'crons', cron.id);
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ }
+    return new Promise((resolve) => {
+      let out = '';
+      const keep = (chunk) => {
+        out += chunk.toString();
+        if (out.length > CRON_LIMITS.outputChars) out = out.slice(-CRON_LIMITS.outputChars);
+      };
+      const record = (code, status) => {
+        const run = {
+          id: runId, at: startedAt, trigger, status,
+          code: typeof code === 'number' ? code : null,
+          output: out.slice(-CRON_LIMITS.outputChars),
+          ms: Date.now() - new Date(startedAt).getTime(),
+        };
+        cron.runs = [run].concat(cron.runs || []).slice(0, CRON_LIMITS.runsKept);
+        cron.lastRunAt = run.at;
+        cron.lastStatus = run.status;
+        store.save();
+        resolve(run);
+      };
+      let child;
+      try {
+        child = spawn('/bin/sh', ['-c', cron.command], {
+          cwd: dir,
+          env: Object.assign({}, process.env, project.env || {}),
+        });
+      } catch (err) {
+        keep('could not start: ' + String(err.message).slice(0, 200));
+        record(1, 'failed');
+        return;
+      }
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
+      const timer = setTimeout(() => {
+        keep('\n[stopped after ' + Math.round(CRON_LIMITS.timeoutMs / 1000) + 's]');
+        try { child.kill('SIGKILL'); } catch (e) { /* gone */ }
+      }, CRON_LIMITS.timeoutMs);
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        record(code, code === 0 ? 'ok' : 'failed');
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        keep('\n' + String(err.message).slice(0, 200));
+        record(1, 'failed');
+      });
+    });
+  }
+
+  function cronTick() {
+    const now = new Date();
+    const key = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate() + 'T' + now.getHours() + ':' + now.getMinutes();
+    let changed = false;
+    for (const project of store.data.projects) {
+      for (const cron of project.crons || []) {
+        if (cron.enabled === false) continue;
+        if (cron.lastMinuteKey === key) continue;
+        if (!cronMatches(cron.schedule, now)) continue;
+        cron.lastMinuteKey = key;
+        changed = true;
+        runCron(project, cron, 'schedule').catch((err) => console.error('cron failed', err.message));
+      }
+    }
+    if (changed) store.save();
+  }
+  const cronTimer = setInterval(cronTick, 20000);
+  if (cronTimer.unref) cronTimer.unref();
 
   function systemView() {
     let disk = null;
@@ -1044,6 +1169,36 @@ module.exports = function createPlatform(opts) {
     if (p === '/api/projects' && method === 'POST') {
       let body;
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+
+      // A database or a scheduled job is a project with no repo and no deploy.
+      if (body.kind === 'database' || body.kind === 'cron') {
+        const wanted = String(body.name || '').trim() || (body.kind === 'database' ? 'database' : 'job');
+        let slug = slugify(wanted);
+        if (!slug) slug = body.kind === 'database' ? 'database' : 'job';
+        if (store.data.projects.some((x) => x.slug === slug)) slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+        const project = {
+          id: rid('p'), slug, name: wanted.slice(0, 60), repo: '', branch: '',
+          kind: body.kind, buildCmd: '', startCmd: '', outDir: '', autoRestart: false,
+          env: {}, owner: session.email || '', createdAt: nowIso(), activeDeployId: null, deploys: [],
+        };
+        if (body.kind === 'database') {
+          project.tables = [];
+        } else {
+          const command = String(body.command || '').trim().slice(0, 500);
+          const schedule = String(body.schedule || '').trim();
+          if (!command) { json(res, 400, { error: 'A job needs a command to run' }); return true; }
+          if (!validSchedule(schedule)) { json(res, 400, { error: 'Schedule must be five fields, like */15 * * * *' }); return true; }
+          project.crons = [{
+            id: rid('c'), name: cleanName(body.cronName || wanted, CRON_LIMITS.nameChars) || 'job',
+            schedule, command, enabled: true, createdAt: nowIso(), runs: [],
+          }];
+        }
+        store.data.projects.unshift(project);
+        store.save();
+        json(res, 201, { project: projectView(project) });
+        return true;
+      }
+
       const parsed = parseRepo(body.repo);
       if (!parsed) { json(res, 400, { error: 'Enter a GitHub repo, like https://github.com/owner/repo' }); return true; }
       let slug = slugify(body.slug || body.name || parsed.repo);
@@ -1069,6 +1224,124 @@ module.exports = function createPlatform(opts) {
       store.save();
       const deploy = engine.startAsync(project, { reason: 'first deploy' });
       json(res, 201, { project: projectView(project), deployId: deploy.id, status: deploy.status });
+      return true;
+    }
+
+    const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons)(?:\/([a-z]+))?$/);
+    if (dataRoute) {
+      const project = engine.project(dataRoute[1]);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      const area = dataRoute[2];
+      const action = dataRoute[3] || '';
+      let body = {};
+      if (method === 'POST') {
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      }
+
+      if (area === 'db') {
+        project.tables = project.tables || [];
+        if (!action && method === 'GET') {
+          json(res, 200, {
+            limits: DB_LIMITS,
+            tables: project.tables.map((t) => ({ id: t.id, name: t.name, columns: t.columns || [], rows: t.rows || [] })),
+          });
+          return true;
+        }
+        if (action === 'tables' && method === 'POST') {
+          const name = cleanName(body.name, DB_LIMITS.nameChars);
+          if (!name) { json(res, 400, { error: 'Table names are letters, digits and _ (max 40)' }); return true; }
+          if (project.tables.length >= DB_LIMITS.tables) { json(res, 400, { error: 'This project already has ' + DB_LIMITS.tables + ' tables' }); return true; }
+          if (project.tables.some((t) => t.name.toLowerCase() === name.toLowerCase())) { json(res, 400, { error: 'A table with that name exists' }); return true; }
+          const cols = Array.isArray(body.columns) ? body.columns : [];
+          const columns = [];
+          for (const raw of cols) {
+            const col = cleanName(raw && raw.name, DB_LIMITS.nameChars);
+            if (!col) { json(res, 400, { error: 'Column names are letters, digits and _' }); return true; }
+            if (columns.length >= DB_LIMITS.columns) break;
+            columns.push({ name: col, type: raw.type === 'number' ? 'number' : 'text' });
+          }
+          if (!columns.length) columns.push({ name: 'title', type: 'text' });
+          const table = { id: rid('t'), name, columns, rows: [], createdAt: nowIso() };
+          project.tables.push(table);
+          store.save();
+          json(res, 201, { table });
+          return true;
+        }
+        if (action === 'rows' && method === 'POST') {
+          const table = project.tables.find((t) => t.id === body.tableId);
+          if (!table) { json(res, 404, { error: 'no such table' }); return true; }
+          if ((table.rows || []).length >= DB_LIMITS.rows) { json(res, 400, { error: 'This table is at its ' + DB_LIMITS.rows + ' row limit' }); return true; }
+          const values = {};
+          for (const col of table.columns) {
+            const raw = body.values && body.values[col.name];
+            values[col.name] = col.type === 'number'
+              ? (raw === '' || raw === undefined || raw === null || Number.isNaN(Number(raw)) ? null : Number(raw))
+              : String(raw === undefined || raw === null ? '' : raw).slice(0, DB_LIMITS.valueChars);
+          }
+          table.rows = table.rows || [];
+          table.rows.push({ id: rid('row'), values, createdAt: nowIso() });
+          store.save();
+          json(res, 201, { table });
+          return true;
+        }
+        if (action === 'delete' && method === 'POST') {
+          const table = project.tables.find((t) => t.id === body.tableId);
+          if (!table) { json(res, 404, { error: 'no such table' }); return true; }
+          if (body.rowId) {
+            table.rows = (table.rows || []).filter((r) => r.id !== body.rowId);
+          } else {
+            project.tables = project.tables.filter((t) => t.id !== table.id);
+          }
+          store.save();
+          json(res, 200, { deleted: true });
+          return true;
+        }
+        json(res, 404, { error: 'unknown database route' });
+        return true;
+      }
+
+      project.crons = project.crons || [];
+      if (!action && method === 'GET') {
+        json(res, 200, {
+          limits: CRON_LIMITS,
+          crons: project.crons.map((c) => ({
+            id: c.id, name: c.name, schedule: c.schedule, command: c.command,
+            enabled: c.enabled !== false, lastRunAt: c.lastRunAt || null, lastStatus: c.lastStatus || null,
+            runs: (c.runs || []).slice(0, CRON_LIMITS.runsKept),
+          })),
+        });
+        return true;
+      }
+      if (!action && method === 'POST') {
+        const name = cleanName(body.name, CRON_LIMITS.nameChars);
+        const command = String(body.command || '').trim().slice(0, 500);
+        const schedule = String(body.schedule || '').trim();
+        if (!name) { json(res, 400, { error: 'Job names are letters, digits and _' }); return true; }
+        if (!command) { json(res, 400, { error: 'A job needs a command to run' }); return true; }
+        if (!validSchedule(schedule)) { json(res, 400, { error: 'Schedule must be five fields, like */15 * * * *' }); return true; }
+        if (project.crons.length >= CRON_LIMITS.perProject) { json(res, 400, { error: 'This project already has ' + CRON_LIMITS.perProject + ' jobs' }); return true; }
+        const cron = { id: rid('c'), name, schedule, command, enabled: true, createdAt: nowIso(), runs: [] };
+        project.crons.push(cron);
+        store.save();
+        json(res, 201, { cron });
+        return true;
+      }
+      if (action === 'run' && method === 'POST') {
+        const cron = project.crons.find((c) => c.id === body.cronId);
+        if (!cron) { json(res, 404, { error: 'no such job' }); return true; }
+        const run = await runCron(project, cron, 'manual');
+        json(res, 200, { run });
+        return true;
+      }
+      if (action === 'delete' && method === 'POST') {
+        const cron = project.crons.find((c) => c.id === body.cronId);
+        if (!cron) { json(res, 404, { error: 'no such job' }); return true; }
+        project.crons = project.crons.filter((c) => c.id !== cron.id);
+        store.save();
+        json(res, 200, { deleted: true });
+        return true;
+      }
+      json(res, 404, { error: 'unknown job route' });
       return true;
     }
 
