@@ -155,7 +155,7 @@ var STR = {
   dmColUrl: ['اللينك', 'URL'],
   dmCopy: ['انسخ', 'Copy'],
   dmCopied: ['اتنسخ.', 'Copied.'],
-  dmNote: ['الدومين المخصص لسه مش متاح. اللينك ده هو اللي بيشتغل دلوقتي.', 'Custom domains are not wired yet. This link is what works today.'],
+  dmNote: ['عايز دومين مخصص؟ ضيفه من إعدادات المشروع، واعمل CNAME على نفس الهوست، وبعدها اضغط فحص.', 'Want a custom domain? Add it in project settings, point a CNAME at this host, then press Check.'],
   dmCustom: ['دومين مخصص', 'Custom domain'],
   dmAdd: ['أضف دومين', 'Add domain'],
   dmAddHint: ['اكتب الدومين من غير https، مثال: app.mydomain.com. بعدين اعمل CNAME لـ {t}.', 'Enter the domain without https, e.g. app.mydomain.com. Then point a CNAME at {t}.'],
