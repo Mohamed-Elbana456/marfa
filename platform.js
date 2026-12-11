@@ -330,6 +330,20 @@ async function ghCommit(owner, repo, ref, token) {
   };
 }
 
+function pythonStartCmd(dir) {
+  const reqPath = path.join(dir, 'requirements.txt');
+  if (!fs.existsSync(reqPath)) return '';
+  let req = '';
+  try { req = fs.readFileSync(reqPath, 'utf8'); } catch { return ''; }
+  const mod = fs.existsSync(path.join(dir, 'app.py')) ? 'app'
+    : fs.existsSync(path.join(dir, 'main.py')) ? 'main'
+    : fs.existsSync(path.join(dir, 'server.py')) ? 'server' : '';
+  if (!mod) return '';
+  if (/gunicorn/i.test(req)) return `python3 -m gunicorn ${mod}:app -b 0.0.0.0:$PORT`;
+  if (/flask/i.test(req)) return `python3 -m flask --app ${mod} run --host 0.0.0.0 --port $PORT`;
+  return '';
+}
+
 function downloadTarball(owner, repo, ref, token) {
   return new Promise((resolve, reject) => {
     const url = `https://codeload.github.com/${owner}/${repo}/tar.gz/${ref}`;
@@ -749,6 +763,7 @@ class Engine {
         || (pkg && pkg.main ? `node ${pkg.main}` : '')
         || (fs.existsSync(path.join(dir, 'server.js')) ? 'node server.js' : '')
         || (fs.existsSync(path.join(dir, 'index.js')) ? 'node index.js' : '')
+        || pythonStartCmd(dir)
         || (fs.existsSync(path.join(dir, 'app.py')) ? 'python3 app.py' : '');
 
       deploy.buildCmd = buildCmd;
@@ -764,7 +779,8 @@ class Engine {
           await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
         } catch (installErr) {
           if (!/exited with code 127/.test(String(installErr && installErr.message))) throw installErr;
-          this.log(deploy.id, 'install failed on a lifecycle script (exit 127); retrying with --ignore-scripts', 'sys');
+          this.log(deploy.id, 'install failed on a lifecycle script (exit 127); reinstalling clean without scripts', 'sys');
+          fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
           await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
         }
         if (hasBuild) {
@@ -772,7 +788,18 @@ class Engine {
           // by the install above, which has the lifecycle-script retry.
           const parts = String(buildCmd).split('&&').map((s) => s.trim()).filter(Boolean);
           if (parts.length && /^npm\s+(install|ci)\b/.test(parts[0])) parts.shift();
-          if (parts.length) await this.exec(deploy, dir, parts.join(' && '), env, BUILD_TIMEOUT_MS);
+          if (parts.length) {
+            const runBuild = parts.join(' && ');
+            try {
+              await this.exec(deploy, dir, runBuild, env, BUILD_TIMEOUT_MS);
+            } catch (buildErr) {
+              if (!/exited with code 127/.test(String(buildErr && buildErr.message))) throw buildErr;
+              this.log(deploy.id, 'build could not find a binary (exit 127); clean install without scripts, then one retry', 'sys');
+              fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
+              await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
+              await this.exec(deploy, dir, runBuild, env, BUILD_TIMEOUT_MS);
+            }
+          }
         }
       } else if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
         deploy.status = 'building';
