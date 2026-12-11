@@ -11,14 +11,14 @@
       repoLabel: 'ريبو GitHub', branchLabel: 'البرانش', nameLabel: 'اسم المشروع', deployBtn: 'انشر',
       projects: 'المشاريع', noProjects: 'مفيش مشاريع لسه.', redeploy: 'انشر تاني',
       tabOverview: 'نظرة عامة', tabLogs: 'السجل', tabDeploys: 'النشرات', tabEnv: 'المتغيّرات', tabSettings: 'الإعدادات',
-      limitNote: 'الخادم المجاني 512 ميجا وقرص مؤقت: بيشغّل تطبيقين صغيرين في نفس الوقت، وأي حاجة بتتكتب على القرص بتضيع مع أول نشر جديد. المواقع الستاتيك مش متأثرة بالحد ده.',
+      limitNote: 'الخادم المجاني 512 ميجا وقرص مؤقت: بيشغّل تطبيقين في نفس الوقت، وأي تطبيق مفيش عليه طلبات ١٠ دقايق بينام وبيرجع أول ما حد يفتحه. أي حاجة بتتكتب على القرص بتضيع مع أول نشر جديد. المواقع الستاتيك مش متأثرة بالحد ده.',
       logIdle: 'مفيش سجل مفتوح.', jumpEnd: 'آخر السجل',
       thCommit: 'الكوميت', thStatus: 'الحالة', thWhen: 'الوقت',
       envNote: 'المتغيّرات دي بتتحط في بيئة البناء والتشغيل. بعد ما تضيف واحد، اضغط «انشر تاني» عشان التطبيق يقراه.',
       add: 'أضف', save: 'احفظ', deleteProject: 'امسح المشروع', serverTitle: 'الخادم',
       startCmd: 'أمر التشغيل', buildCmd: 'أمر البناء', outDir: 'مجلد المخرجات',
       live: 'شغّال', failed: 'فشل', building: 'بيتبني', cloning: 'بيتحمّل', starting: 'بيبدأ', queued: 'في الطابور',
-      stopped: 'واقف', crashed: 'وقع', superseded: 'اتبدّل', restarting: 'بيرجع',
+      stopped: 'واقف', crashed: 'وقع', superseded: 'اتبدّل', restarting: 'بيرجع', asleep: 'نايم',
       open: 'افتح', logs: 'السجل', rollback: 'رجّع النسخة دي', rollbackConfirm: 'أرجّع النشر لـ',
       copy: 'انسخ', copied: 'اتنسخ',
       now: 'دلوقتي', minuteAgo: 'قبل دقيقة', minsAgo: 'قبل {n} دقايق', hourAgo: 'قبل ساعة', hoursAgo: 'قبل {n} ساعات', dayAgo: 'قبل يوم', daysAgo: 'قبل {n} أيام',
@@ -38,14 +38,14 @@
       repoLabel: 'GitHub repo', branchLabel: 'Branch', nameLabel: 'Project name', deployBtn: 'Deploy',
       projects: 'Projects', noProjects: 'No projects yet.', redeploy: 'Redeploy',
       tabOverview: 'Overview', tabLogs: 'Log', tabDeploys: 'Deploys', tabEnv: 'Environment', tabSettings: 'Settings',
-      limitNote: 'The free instance is 512MB with an ephemeral disk: two small apps run at once, and anything written to disk is lost on the next deploy. Static sites are not affected by that limit.',
+      limitNote: 'The free instance is 512MB with an ephemeral disk: two apps run at once, and an app with no requests for 10 minutes goes to sleep and starts again on the next visit. Anything written to disk is lost on the next deploy. Static sites are not affected by that limit.',
       logIdle: 'No log open.', jumpEnd: 'Jump to end',
       thCommit: 'Commit', thStatus: 'Status', thWhen: 'When',
       envNote: 'These go into the build and run environment. After adding one, press Redeploy so the app reads it.',
       add: 'Add', save: 'Save', deleteProject: 'Delete project', serverTitle: 'Server',
       startCmd: 'Start command', buildCmd: 'Build command', outDir: 'Output dir',
       live: 'live', failed: 'failed', building: 'building', cloning: 'downloading', starting: 'starting', queued: 'queued',
-      stopped: 'stopped', crashed: 'crashed', superseded: 'superseded', restarting: 'restarting',
+      stopped: 'stopped', crashed: 'crashed', superseded: 'superseded', restarting: 'restarting', asleep: 'asleep',
       open: 'Open', logs: 'Log', rollback: 'Roll back to this', rollbackConfirm: 'Roll back to',
       copy: 'Copy', copied: 'Copied',
       now: 'just now', minuteAgo: 'a minute ago', minsAgo: '{n} min ago', hourAgo: 'an hour ago', hoursAgo: '{n} hours ago', dayAgo: 'a day ago', daysAgo: '{n} days ago',
@@ -104,7 +104,7 @@
   function statusClass(s) {
     if (s === 'live') return 'live';
     if (s === 'failed' || s === 'crashed') return 'failed';
-    if (s === 'stopped' || s === 'superseded') return 'stopped';
+    if (s === 'stopped' || s === 'superseded' || s === 'asleep') return 'stopped';
     return 'building';
   }
 
