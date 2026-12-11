@@ -12,6 +12,8 @@ var STR = {
   analytics: ['التحليلات', 'Analytics'],
   settings: ['الإعدادات', 'Settings'],
   newProject: ['مشروع جديد', 'New Project'],
+  chooseType: ['تعمل إيه؟', 'What are you creating?'],
+  chooseTypeSub: ['اختار النوع، وبعدها باقي التفاصيل.', 'Pick a type, then the rest of the details.'],
   search: ['ابحث في المشاريع', 'Search projects'],
   signOut: ['تسجيل الخروج', 'Sign out'],
   loading: ['بنحمّل…', 'Loading…'],
@@ -304,7 +306,7 @@ function emptyState() {
       '<div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8.5 4.9v8.2L12 21l-8.5-4.9V7.9z"/><path d="M12 12l8.5-4.9M12 12v9M12 12L3.5 7.1"/></svg></div>' +
       '<h2>' + t('emptyTitle') + '</h2>' +
       '<p>' + t('emptyBody') + '</p>' +
-      '<button class="btn primary" data-act="new">' + t('emptyCta') + '</button>' +
+      '<button class="btn primary" data-act="new-web">' + t('emptyCta') + '</button>' +
       '<div class="newcards">' +
         newCard('web', 'ws', 'wsDesc', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/>') +
         newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
@@ -611,6 +613,18 @@ function toast(msg) {
 }
 
 /* ---------- create ---------- */
+
+function typeChooser() {
+  var html = '<p class="note" style="margin-bottom:14px">' + t('chooseTypeSub') + '</p>' +
+    '<div class="newcards" style="grid-template-columns:1fr 1fr;margin-top:0">' +
+      newCard('web', 'ws', 'wsDesc', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/>') +
+      newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
+      newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
+      newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
+    '</div>';
+  openModal(t('chooseType'), html,
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>');
+}
 
 function createModal(kind) {
   if (kind === 'database') return databaseModal();
@@ -1111,7 +1125,8 @@ document.addEventListener('click', function (e) {
   var target = e.target.closest ? e.target.closest('[data-act]') : null;
   if (target) {
     var act = target.getAttribute('data-act');
-    if (act === 'new') { closeAllMenus(); createModal('web'); return; }
+    if (act === 'new') { closeAllMenus(); typeChooser(); return; }
+    if (act === 'new-web') { closeAllMenus(); createModal('web'); return; }
     if (act === 'new-kind') {
       createModal(target.getAttribute('data-kind'));
       return;
@@ -1168,7 +1183,7 @@ el('overlay').addEventListener('click', function () { if (!el('modal').hidden) c
 el('modalX').addEventListener('click', closeModal);
 el('drawerX').addEventListener('click', closeDrawer);
 el('langBtn').addEventListener('click', function () { applyLang(lang === 'en' ? 'ar' : 'en'); });
-el('newBtn').addEventListener('click', function () { createModal('web'); });
+el('newBtn').addEventListener('click', function () { typeChooser(); });
 el('searchInput').addEventListener('input', function () {
   state.query = el('searchInput').value;
   if (state.view !== 'projects') { window.location.hash = '#/projects'; state.view = 'projects'; }
