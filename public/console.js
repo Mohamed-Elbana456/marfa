@@ -743,7 +743,7 @@ function toggleNotifications(force) {
 function feedbackModal() {
   openModal(t('feedback'),
     '<p class="note" style="margin-bottom:12px">' + t('feedbackHint') + '</p>' +
-    '<textarea id="fb-text" rows="5" style="width:100%;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:#fff;font-family:inherit;font-size:13.5px;resize:vertical"></textarea>' +
+    '<textarea id="fb-text" rows="5" style="width:100%;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--fg);font-family:inherit;font-size:13.5px;resize:vertical"></textarea>' +
     '<div class="msg" id="fb-msg"></div>',
     '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
     '<button class="btn primary" id="fb-send">' + t('feedbackSend') + '</button>');
@@ -772,7 +772,7 @@ function palette() {
     var items = state.projects.map(function (p) { return { label: p.name, kind: t('projects'), project: p }; }).concat(domains);
     var hits = items.filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) >= 0; }).slice(0, 12);
     list.innerHTML = hits.length ? hits.map(function (it, i) {
-      return '<button class="row" style="text-align:start;background:transparent;border:0;color:#fff;cursor:pointer;width:100%" data-pick="' + i + '">' +
+      return '<button class="row" style="text-align:start;background:transparent;border:0;color:var(--fg);cursor:pointer;width:100%" data-pick="' + i + '">' +
         '<span class="grow"><span class="t">' + esc(it.label) + '</span><span class="s"> ' + esc(it.kind) + '</span></span></button>';
     }).join('') : '<div class="empty-inline">' + t('paletteEmpty') + '</div>';
     list.querySelectorAll('[data-pick]').forEach(function (btn) {
@@ -1082,7 +1082,7 @@ function confirmDelete(id) {
 function openLogs(deployId, projectId) {
   var p = projectId ? projectById(projectId) : null;
   openDrawer((p ? p.name + ' · ' : '') + t('logsTitle'),
-    '<div class="logbox" id="logBox"><span class="ln"><span class="body" style="color:#71717A">' + t('logsEmpty') + '</span></span></div>');
+    '<div class="logbox" id="logBox"><span class="ln"><span class="body" style="color:var(--fg-2)">' + t('logsEmpty') + '</span></span></div>');
   var box = el('logBox');
   box.innerHTML = '';
   if (state.logsEs) { state.logsEs.close(); state.logsEs = null; }
@@ -1425,6 +1425,26 @@ function deleteEnv(id, key) {
 
 /* ---------- language, menu, routing ---------- */
 
+var THEME_KEY = 'marfa.theme';
+
+function applyTheme(next) {
+  var theme = next === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+  var icon = el('themeIcon');
+  if (icon) {
+    icon.innerHTML = theme === 'dark'
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'
+      : '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7.5 7.5 0 1 0 20 14.5z"/>';
+  }
+  var btn = el('themeBtn');
+  if (btn) btn.setAttribute('aria-label', theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الغامق');
+}
+
+function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
 function applyLang(next) {
   lang = next === 'en' ? 'en' : 'ar';
   try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
@@ -1557,6 +1577,7 @@ el('overlay').addEventListener('click', function () { if (!el('modal').hidden) c
 el('modalX').addEventListener('click', closeModal);
 el('drawerX').addEventListener('click', closeDrawer);
 el('langBtn').addEventListener('click', function () { applyLang(lang === 'en' ? 'ar' : 'en'); });
+el('themeBtn').addEventListener('click', function () { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark'); });
 el('bellBtn').addEventListener('click', function (e) { e.stopPropagation(); toggleNotifications(); });
 el('feedbackBtn').addEventListener('click', function (e) { e.stopPropagation(); feedbackModal(); });
 document.addEventListener('keydown', function (e) {
@@ -1582,6 +1603,7 @@ window.addEventListener('hashchange', function () { setView(currentViewFromHash(
 
 window.__marfa = { reload: load, state: state, render: render, setView: setView };
 
+applyTheme(currentTheme());
 applyLang(lang);
 state.view = currentViewFromHash();
 load();
