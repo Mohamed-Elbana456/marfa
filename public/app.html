@@ -92,6 +92,16 @@ header{position:sticky;top:0;z-index:50;background:rgba(13,13,13,.78);backdrop-f
 nav.links{display:none;gap:22px;flex:1 1 auto}
 nav.links a{font-size:.9rem;color:var(--fg-3);transition:color .15s ease}
 nav.links a:hover{color:var(--fg)}
+/* signed-in session chip (filled from /api/me) */
+.session{display:none;align-items:center;gap:8px;padding:3px 6px 3px 3px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
+.session.on{display:flex}
+.s-av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:.76rem;font-weight:600;color:#fff;background:linear-gradient(135deg,var(--iris-2),var(--iris-3))}
+.s-meta{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.s-name{font-size:.78rem;font-weight:500;color:var(--fg);max-width:15ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-mail{font-size:.66rem;color:var(--fg-4);max-width:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-out{font-size:.74rem;color:var(--fg-3);text-decoration:none;padding:4px 9px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.s-out:hover{color:var(--fg);border-color:var(--line-2)}
+@media (max-width:519px){.s-meta{display:none}}
 .bar-actions{display:flex;align-items:center;gap:8px;margin-inline-start:auto}
 .bar-actions .btn{height:36px;padding:0 14px;font-size:.87rem}
 @media (min-width:900px){nav.links{display:flex}}
@@ -548,6 +558,14 @@ button.win-btn{font-family:var(--ff);cursor:pointer}
       <a href="#stacks">اللغات</a>
     </nav>
     <div class="bar-actions">
+      <div class="session" id="session" hidden>
+        <span class="s-av" id="s-av" aria-hidden="true"></span>
+        <span class="s-meta">
+          <span class="s-name" id="s-name"></span>
+          <span class="s-mail" id="s-mail"></span>
+        </span>
+        <a class="s-out" href="/logout">تسجيل الخروج</a>
+      </div>
       <div class="lang-sw" role="group" aria-label="اللغة">
         <button type="button" data-lang="ar" class="on" aria-pressed="true">عربي</button>
         <button type="button" data-lang="en" aria-pressed="false">EN</button>

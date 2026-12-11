@@ -174,7 +174,8 @@ var D2 = {
   "اختار الريبو والفرع. مرفأ بيقرأ المشروع ويقترح أمر البناء لوحده، وتقدر تعدّله قبل أول نشر.":"Pick the repo and the branch. MARFA reads the project and suggests a build command, and you can change it before the first deploy."
   ,
   "متابعة عبر GitHub":"Continue with GitHub",
-  "متابعة عبر Google":"Continue with Google"
+  "متابعة عبر Google":"Continue with Google",
+  "تسجيل الخروج":"Sign out"
 };
 var DICT={},k;
 for(k in D1) DICT[k]=D1[k];
@@ -658,12 +659,35 @@ function initSignup(){
   if(ok) ok.addEventListener("click",function(){ n.hidden=true; });
 }
 
+
+/* ---------- signed-in chip (server truth, never localStorage) ---------- */
+function initSession(){
+  var box=document.getElementById("session");
+  if(!box) return;
+  fetch("/api/me",{credentials:"same-origin",headers:{"Accept":"application/json"}}).then(function(r){
+    return r.ok? r.json(): null;
+  }).then(function(d){
+    if(!d||!d.email&&!d.name) return;
+    var name=d.name||d.email||"", mail=d.email||"";
+    var av=document.getElementById("s-av");
+    if(av){
+      av.textContent=(name.trim().charAt(0)||"?").toUpperCase();
+      av.title=(d.provider==="google")?"Google":"GitHub";
+      av.setAttribute("data-provider",d.provider||"");
+    }
+    var n=document.getElementById("s-name"); if(n) n.textContent=name;
+    var m=document.getElementById("s-mail"); if(m) m.textContent=mail;
+    box.hidden=false; box.classList.add("on");
+  }).catch(function(){});
+}
+
 /* ---------- boot ---------- */
 function boot(){
   render();
   showView("settings");
   setActive("general");
 }
+initSession();
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",boot);
 else boot();
 })();
