@@ -68,6 +68,26 @@ function applyLang(next) {
   paint();
 }
 
+/* ---------- theme ---------- */
+
+var THEME_KEY = 'marfa.theme';
+function applyTheme(next) {
+  var theme = next === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+  var icon = document.getElementById('themeIcon');
+  if (icon) {
+    icon.innerHTML = theme === 'dark'
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'
+      : '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7.5 7.5 0 1 0 20 14.5z"/>';
+  }
+  var btn = document.getElementById('themeBtn');
+  if (btn) btn.setAttribute('aria-label', theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الغامق');
+}
+function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
 /* ---------- email form ---------- */
 
 var mode = 'signup';
@@ -191,6 +211,9 @@ function initSession() {
 collect();
 initForm();
 initSession();
+var themeBtn = document.getElementById('themeBtn');
+if (themeBtn) themeBtn.addEventListener('click', function () { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark'); });
+applyTheme(currentTheme());
 var langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.addEventListener('click', function () { applyLang(lang === 'en' ? 'ar' : 'en'); });
 applyLang(lang);
