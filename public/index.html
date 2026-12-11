@@ -91,7 +91,16 @@ h1{font-size:clamp(1.12rem,4.6vw,1.32rem);text-align:center;margin:20px 0 4px;li
 .or i{flex:1 1 auto;height:1px;background:var(--line)}
 .or em{font-style:normal;font-size:.72rem;color:var(--fg-4)}
 
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:9px;margin-bottom:12px}
+.mode{height:34px;border:0;border-radius:6px;background:none;color:var(--fg-4);font-family:var(--ff);font-size:.82rem;font-weight:500;line-height:1.6;cursor:pointer;transition:background .16s ease,color .16s ease}
+.mode.on{background:var(--iris-soft);color:#fff;box-shadow:inset 0 0 0 1px rgba(126,100,251,.4)}
+.mode:hover{color:#fff}
 .email{display:grid;gap:9px}
+.email .field{display:grid;gap:6px}
+.email .field[hidden],.hint[hidden]{display:none}
+.hint{font-size:.72rem;line-height:1.6;color:var(--fg-4)}
+.err{margin:0;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,110,110,.38);background:rgba(255,80,80,.09);color:#ffb4b4;font-size:.79rem;line-height:1.7}
+.err[hidden]{display:none}
 .email input{
   width:100%;height:46px;padding:0 13px;border-radius:9px;
   background:rgba(0,0,0,.38);border:1px solid var(--line);
@@ -170,24 +179,35 @@ html[lang="en"]{--ff:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Tahoma,s
       </a>
     </div>
 
-    <div class="notice" id="notice" role="status" aria-live="polite" hidden>
-      <p>تسجيل الدخول بالبريد مش مفعّل لسه.</p>
-      <p>استخدم GitHub أو Google دلوقتي.</p>
-      <div class="notice-a"><button type="button" class="ok" id="notice-ok">تمام</button></div>
-    </div>
-
     <div class="or" aria-hidden="true"><i></i><em>أو</em><i></i></div>
 
+    <div class="modes" role="tablist" aria-label="البريد الإلكتروني">
+      <button type="button" class="mode on" id="mode-signup" data-mode="signup" role="tab" aria-selected="true" aria-controls="email-form">حساب جديد</button>
+      <button type="button" class="mode" id="mode-signin" data-mode="signin" role="tab" aria-selected="false" aria-controls="email-form">تسجيل الدخول</button>
+    </div>
+
     <form class="email" id="email-form" novalidate>
-      <label class="sr" for="mail">البريد الإلكتروني</label>
-      <input id="mail" type="email" name="email" placeholder="البريد الإلكتروني" autocomplete="email" inputmode="email" required>
-      <button type="submit" class="primary">متابعة بالبريد</button>
+      <div class="field" id="name-field">
+        <label class="sr" for="name">الاسم</label>
+        <input id="name" type="text" name="name" placeholder="الاسم (اختياري)" autocomplete="name" maxlength="60">
+      </div>
+      <div class="field">
+        <label class="sr" for="mail">البريد الإلكتروني</label>
+        <input id="mail" type="email" name="email" placeholder="البريد الإلكتروني" autocomplete="email" inputmode="email" required>
+      </div>
+      <div class="field">
+        <label class="sr" for="pw">كلمة المرور</label>
+        <input id="pw" type="password" name="password" placeholder="كلمة المرور" autocomplete="new-password" required>
+        <p class="hint" id="pw-hint">8 حروف على الأقل.</p>
+      </div>
+      <p class="err" id="form-err" role="alert" aria-live="assertive" hidden></p>
+      <button type="submit" class="primary" id="email-submit">إنشاء الحساب</button>
     </form>
 
     <p class="terms">بالمتابعة أنت موافق على شروط الاستخدام وسياسة الخصوصية.</p>
-    <p class="alt">لديك حساب بالفعل؟ <a href="app.html">تسجيل الدخول</a></p>
+    <p class="alt"><span id="alt-text">لديك حساب بالفعل؟</span> <a href="#" id="alt-switch">تسجيل الدخول</a></p>
   </div>
 </main>
-<script src="app.js?v=2" defer></script>
+<script src="app.js?v=3" defer></script>
 </body>
 </html>
