@@ -1,0 +1,1070 @@
+// MARFA deploy engine.
+// Downloads a public GitHub repo as a tarball, builds it, runs it on a private
+// port behind this server, and streams the whole build log live.
+// No npm dependencies, no Docker, no git binary required.
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const https = require('node:https');
+const net = require('node:net');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+
+const MAX_TARBALL = 80 * 1024 * 1024;
+const MAX_LOG_LINES = 4000;
+const BUILD_TIMEOUT_MS = Number(process.env.MARFA_BUILD_TIMEOUT_MS || 6 * 60 * 1000);
+const MAX_APPS = Number(process.env.MARFA_MAX_APPS || 2);
+const PORT_BASE = Number(process.env.MARFA_PORT_BASE || 4100);
+const PORT_SPAN = 40;
+
+function nowIso() { return new Date().toISOString(); }
+function rid(prefix) { return `${prefix}_${crypto.randomBytes(8).toString('hex')}`; }
+
+function slugify(input) {
+  const s = String(input || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return s || `app-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+// ---------- store ----------
+// One JSON document. Written to disk next to the app and, when Supabase is
+// configured, mirrored into a private storage bucket so it survives redeploys.
+
+class Store {
+  constructor(opts) {
+    this.file = opts.file;
+    this.sbUrl = (opts.supabaseUrl || '').replace(/\/+$/, '');
+    this.sbKey = opts.supabaseKey || '';
+    this.bucket = 'marfa-platform';
+    this.object = 'platform.json';
+    this.data = { version: 1, projects: [], seq: 0 };
+    this.pending = null;
+    this.lastSync = { at: null, ok: null, error: null, where: this.sbUrl ? 'supabase' : 'disk' };
+  }
+
+  get remote() { return Boolean(this.sbUrl && this.sbKey); }
+
+  loadSync() {
+    try {
+      const raw = fs.readFileSync(this.file, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.projects)) this.data = parsed;
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.error(`platform: cannot read ${this.file}: ${err.message}`);
+    }
+    return this.data;
+  }
+
+  async loadRemote() {
+    if (!this.remote) return;
+    try {
+      const res = await fetch(`${this.sbUrl}/storage/v1/object/${this.bucket}/${this.object}`, {
+        headers: { apikey: this.sbKey, Authorization: `Bearer ${this.sbKey}` },
+      });
+      if (res.status === 404 || res.status === 400) return; // nothing stored yet
+      if (!res.ok) throw new Error(`read ${res.status}`);
+      const parsed = await res.json();
+      if (parsed && Array.isArray(parsed.projects)) {
+        // Merge: keep local deploys that are newer than the stored copy.
+        this.data = parsed;
+        this.lastSync = { at: nowIso(), ok: true, error: null, where: 'supabase' };
+        console.log(`platform: restored ${parsed.projects.length} project(s) from supabase storage`);
+      }
+    } catch (err) {
+      this.lastSync = { at: nowIso(), ok: false, error: String(err.message).slice(0, 200), where: 'supabase' };
+      console.error(`platform: storage read failed: ${err.message}`);
+    }
+  }
+
+  save() {
+    const body = JSON.stringify(this.data, null, 2);
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, body);
+      fs.renameSync(tmp, this.file);
+    } catch (err) {
+      console.error(`platform: cannot write ${this.file}: ${err.message}`);
+    }
+    if (!this.remote) return;
+    clearTimeout(this.pending);
+    this.pending = setTimeout(() => { this.pushRemote(body).catch(() => {}); }, 400);
+    if (this.pending.unref) this.pending.unref();
+  }
+
+  async pushRemote(body) {
+    try {
+      await this.ensureBucket();
+      const res = await fetch(`${this.sbUrl}/storage/v1/object/${this.bucket}/${this.object}`, {
+        method: 'POST',
+        headers: {
+          apikey: this.sbKey,
+          Authorization: `Bearer ${this.sbKey}`,
+          'Content-Type': 'application/json',
+          'x-upsert': 'true',
+        },
+        body,
+      });
+      if (!res.ok) throw new Error(`write ${res.status} ${(await res.text().catch(() => '')).slice(0, 120)}`);
+      this.lastSync = { at: nowIso(), ok: true, error: null, where: 'supabase' };
+    } catch (err) {
+      this.lastSync = { at: nowIso(), ok: false, error: String(err.message).slice(0, 200), where: 'supabase' };
+      console.error(`platform: storage write failed: ${err.message}`);
+    }
+  }
+
+  async ensureBucket() {
+    if (this.bucketReady) return;
+    const res = await fetch(`${this.sbUrl}/storage/v1/bucket`, {
+      method: 'POST',
+      headers: { apikey: this.sbKey, Authorization: `Bearer ${this.sbKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: this.bucket, name: this.bucket, public: false }),
+    });
+    this.bucketReady = true;
+    if (!res.ok && res.status !== 400 && res.status !== 409) {
+      const text = await res.text().catch(() => '');
+      if (!/already exists|Duplicate/i.test(text)) throw new Error(`bucket ${res.status}`);
+    }
+  }
+}
+
+// ---------- github ----------
+
+function parseRepo(input) {
+  const raw = String(input || '').trim();
+  const cleaned = raw.replace(/^git\+/, '').replace(/\.git$/, '').replace(/\/+$/, '');
+  let m = cleaned.match(/github\.com[/:]([\w.-]+)\/([\w.-]+)/i);
+  if (!m) m = cleaned.match(/^([\w.-]+)\/([\w.-]+)$/);
+  if (!m) return null;
+  return { owner: m[1], repo: m[2] };
+}
+
+function ghHeaders(token) {
+  const h = { 'User-Agent': 'marfa-deploy', Accept: 'application/vnd.github+json' };
+  if (token) h.Authorization = `Bearer ${token}`;
+  return h;
+}
+
+async function ghCommit(owner, repo, ref, token) {
+  const url = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`;
+  const res = await fetch(url, { headers: ghHeaders(token) });
+  if (res.status === 404) throw new Error(`repo or branch not found: ${owner}/${repo}@${ref}`);
+  if (res.status === 403 || res.status === 429) return null; // rate limited: fall back to branch tarball
+  if (!res.ok) throw new Error(`github ${res.status}`);
+  const body = await res.json();
+  return {
+    sha: body.sha,
+    message: (body.commit && body.commit.message ? body.commit.message : '').split('\n')[0].slice(0, 160),
+    author: body.commit && body.commit.author ? body.commit.author.name : '',
+    date: body.commit && body.commit.author ? body.commit.author.date : '',
+  };
+}
+
+function downloadTarball(owner, repo, ref, token) {
+  return new Promise((resolve, reject) => {
+    const url = `https://codeload.github.com/${owner}/${repo}/tar.gz/${ref}`;
+    const headers = { 'User-Agent': 'marfa-deploy' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    https.get(url, { headers }, (res) => {
+      if (res.statusCode === 302 || res.statusCode === 301) {
+        https.get(res.headers.location, { headers }, (r2) => collect(r2, resolve, reject)).on('error', reject);
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`download failed (${res.statusCode})`));
+        return;
+      }
+      collect(res, resolve, reject);
+    }).on('error', reject);
+
+    function collect(stream, ok, bad) {
+      const chunks = [];
+      let size = 0;
+      stream.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_TARBALL) { stream.destroy(); bad(new Error('repo archive is larger than 80MB')); return; }
+        chunks.push(c);
+      });
+      stream.on('end', () => ok(Buffer.concat(chunks)));
+      stream.on('error', bad);
+    }
+  });
+}
+
+// Minimal tar reader: regular files and directories only.
+function untar(gz, destDir) {
+  const buf = zlib.gunzipSync(gz);
+  fs.mkdirSync(destDir, { recursive: true });
+  const root = path.resolve(destDir);
+  let off = 0;
+  let files = 0;
+  let longName = null;
+  while (off + 512 <= buf.length) {
+    const head = buf.subarray(off, off + 512);
+    let empty = true;
+    for (let i = 0; i < 512; i += 1) if (head[i] !== 0) { empty = false; break; }
+    if (empty) break;
+    const name = cstr(head, 0, 100);
+    const size = parseInt(cstr(head, 124, 12).trim() || '0', 8) || 0;
+    const type = String.fromCharCode(head[156] || 48);
+    const prefix = cstr(head, 345, 155);
+    off += 512;
+    const data = buf.subarray(off, off + size);
+    off += Math.ceil(size / 512) * 512;
+
+    if (type === 'L') { longName = data.toString('utf8').replace(/\0+$/, ''); continue; }
+    let rel = longName || (prefix ? `${prefix}/${name}` : name);
+    longName = null;
+    // strip the single top-level folder github adds
+    const slash = rel.indexOf('/');
+    if (slash === -1) continue;
+    rel = rel.slice(slash + 1);
+    if (!rel) continue;
+    const target = path.resolve(root, rel);
+    if (!target.startsWith(root + path.sep)) continue; // traversal guard
+    if (type === '5') { fs.mkdirSync(target, { recursive: true }); continue; }
+    if (type !== '0' && type !== '7' && type !== 'x' && type !== 'g') continue;
+    if (type === 'x' || type === 'g') continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+    files += 1;
+    if (files > 8000) throw new Error('repo has more than 8000 files');
+  }
+  return files;
+}
+
+function cstr(buf, start, len) {
+  let end = start;
+  const limit = Math.min(start + len, buf.length);
+  while (end < limit && buf[end] !== 0) end += 1;
+  return buf.subarray(start, end).toString('utf8');
+}
+
+// ---------- build log bus ----------
+
+class LogBus {
+  constructor(dir) {
+    this.dir = dir;
+    this.buffers = new Map(); // deployId -> { lines: [], bytes: 0 }
+    this.subs = new Map(); // deployId -> Set<res>
+  }
+
+  path(deployId) { return path.join(this.dir, `${deployId}.log`); }
+
+  append(deployId, line, kind) {
+    const entry = { i: 0, t: nowIso(), line, kind: kind || 'out' };
+    let buf = this.buffers.get(deployId);
+    if (!buf) { buf = { lines: [], bytes: 0 }; this.buffers.set(deployId, buf); }
+    entry.i = buf.lines.length;
+    buf.lines.push(entry);
+    buf.bytes += line.length;
+    while (buf.lines.length > MAX_LOG_LINES) {
+      const dropped = buf.lines.shift();
+      buf.bytes -= dropped.line.length;
+    }
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      fs.appendFileSync(this.path(deployId), `${entry.t} ${line}\n`);
+    } catch { /* log file is best effort */ }
+    const subs = this.subs.get(deployId);
+    if (subs) for (const res of subs) this.write(res, entry);
+  }
+
+  write(res, entry) {
+    try { res.write(`data: ${JSON.stringify(entry)}\n\n`); } catch { /* client gone */ }
+  }
+
+  history(deployId) {
+    const buf = this.buffers.get(deployId);
+    if (buf) return buf.lines;
+    try {
+      const raw = fs.readFileSync(this.path(deployId), 'utf8');
+      return raw.split('\n').filter(Boolean).map((line, i) => {
+        const sp = line.indexOf(' ');
+        return { i, t: line.slice(0, sp), line: line.slice(sp + 1), kind: 'out' };
+      });
+    } catch { return []; }
+  }
+
+  attach(deployId, req, res) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(': connected\n\n');
+    for (const entry of this.history(deployId)) this.write(res, entry);
+    let subs = this.subs.get(deployId);
+    if (!subs) { subs = new Set(); this.subs.set(deployId, subs); }
+    subs.add(res);
+    const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* gone */ } }, 15000);
+    if (ping.unref) ping.unref();
+    const done = () => {
+      clearInterval(ping);
+      const set = this.subs.get(deployId);
+      if (set) set.delete(res);
+    };
+    req.on('close', done);
+    res.on('close', done);
+    res.on('error', done);
+  }
+}
+
+// ---------- process supervision ----------
+
+class Runner {
+  constructor(store, bus, rootDir) {
+    this.store = store;
+    this.bus = bus;
+    this.rootDir = rootDir;
+    this.running = new Map(); // deployId -> { child, port, projectId, restarts, startedAt }
+    this.ports = new Set();
+  }
+
+  async freePort() {
+    for (let i = 0; i < PORT_SPAN; i += 1) {
+      const port = PORT_BASE + i;
+      if (this.ports.has(port)) continue;
+      if (await portFree(port)) { this.ports.add(port); return port; }
+    }
+    throw new Error('no free port left on this instance');
+  }
+
+  runningCount() { return this.running.size; }
+
+  async stop(deployId, reason) {
+    const rec = this.running.get(deployId);
+    if (!rec) return;
+    this.running.delete(deployId);
+    this.ports.delete(rec.port);
+    rec.stopping = true;
+    try { rec.child.kill('SIGTERM'); } catch { /* already gone */ }
+    setTimeout(() => { try { rec.child.kill('SIGKILL'); } catch { /* gone */ } }, 4000).unref?.();
+    this.bus.append(deployId, `stopped${reason ? ` (${reason})` : ''}`, 'sys');
+  }
+
+  async start(project, deploy, env) {
+    if (this.running.has(deploy.id)) return this.running.get(deploy.id);
+    if (this.running.size >= MAX_APPS) {
+      throw new Error(`instance limit: ${MAX_APPS} apps can run at once on this 512MB instance. Stop one first.`);
+    }
+    const port = await this.freePort();
+    const appDir = deploy.appDir;
+    const cmd = deploy.startCmd || 'npm start';
+    const childEnv = { ...process.env, ...env, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' };
+    delete childEnv.MARFA_ADMIN;
+    const child = spawn('/bin/sh', ['-lc', cmd], {
+      cwd: appDir,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: false,
+    });
+    const rec = { child, port, projectId: project.id, restarts: 0, startedAt: Date.now(), stopping: false };
+    this.running.set(deploy.id, rec);
+
+    const pipe = (stream, kind) => {
+      let rest = '';
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => {
+        rest += chunk;
+        const lines = rest.split('\n');
+        rest = lines.pop();
+        for (const line of lines) this.bus.append(deploy.id, line.slice(0, 2000), kind);
+      });
+      stream.on('end', () => { if (rest) this.bus.append(deploy.id, rest.slice(0, 2000), kind); });
+    };
+    pipe(child.stdout, 'out');
+    pipe(child.stderr, 'err');
+
+    child.on('exit', (code, signal) => {
+      const live = this.running.get(deploy.id);
+      if (!live || live.child !== child) return;
+      this.running.delete(deploy.id);
+      this.ports.delete(port);
+      const crashed = !live.stopping;
+      this.bus.append(deploy.id, `process exited (code ${code}, signal ${signal || 'none'})`, crashed ? 'err' : 'sys');
+      const proj = this.store.data.projects.find((p) => p.id === project.id);
+      const dep = proj && proj.deploys.find((d) => d.id === deploy.id);
+      if (crashed && dep && proj.activeDeployId === deploy.id) {
+        if (proj.autoRestart !== false && live.restarts < 3) {
+          dep.status = 'restarting';
+          this.store.save();
+          const delay = 1500 * (live.restarts + 1);
+          this.bus.append(deploy.id, `auto-restart in ${Math.round(delay / 1000)}s (attempt ${live.restarts + 1}/3)`, 'sys');
+          setTimeout(async () => {
+            try {
+              const again = await this.start(project, dep, env);
+              if (again) { again.restarts = live.restarts + 1; dep.status = 'live'; this.store.save(); }
+            } catch (err) {
+              this.bus.append(deploy.id, `auto-restart failed: ${err.message}`, 'err');
+              dep.status = 'crashed';
+              this.store.save();
+            }
+          }, delay).unref?.();
+        } else {
+          dep.status = 'crashed';
+          this.store.save();
+        }
+      }
+    });
+
+    await waitForPort(port, child, 30000);
+    this.bus.append(deploy.id, `app listening on 127.0.0.1:${port}`, 'sys');
+    return rec;
+  }
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.once('listening', () => s.close(() => resolve(true)));
+    s.listen(port, '127.0.0.1');
+  });
+}
+
+function waitForPort(port, child, timeoutMs) {
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err); else resolve();
+    };
+    const tryOnce = () => {
+      if (settled) return;
+      const sock = net.connect(port, '127.0.0.1');
+      sock.once('connect', () => { sock.destroy(); finish(); });
+      sock.once('error', () => {
+        sock.destroy();
+        if (child.exitCode !== null) return finish(new Error(`app exited before it started listening (code ${child.exitCode})`));
+        if (Date.now() - started > timeoutMs) return finish(new Error('app did not start listening within 30s'));
+        setTimeout(tryOnce, 300);
+      });
+    };
+    child.once('exit', (code) => finish(new Error(`app exited before it started listening (code ${code})`)));
+    tryOnce();
+  });
+}
+
+// ---------- deploy pipeline ----------
+
+const STATIC_OUT_DIRS = ['dist', 'build', 'out', 'public', '_site', 'site'];
+
+class Engine {
+  constructor({ store, bus, runner, dataDir, token }) {
+    this.store = store;
+    this.bus = bus;
+    this.runner = runner;
+    this.dataDir = dataDir;
+    this.token = token || '';
+    this.queue = Promise.resolve();
+    this.busy = 0;
+  }
+
+  log(deployId, line, kind) { this.bus.append(deployId, line, kind); }
+
+  project(id) { return this.store.data.projects.find((p) => p.id === id) || null; }
+
+  deployOf(id) {
+    for (const p of this.store.data.projects) {
+      const d = p.deploys.find((x) => x.id === id);
+      if (d) return { project: p, deploy: d };
+    }
+    return null;
+  }
+
+  // Builds are serialized: one build at a time keeps the 512MB instance alive.
+  enqueue(fn) {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async run(project, opts = {}) {
+    const deploy = this.createDeploy(project, opts);
+    await this.enqueue(() => this.runInner(project, deploy, opts));
+    return deploy;
+  }
+
+  // Returns at once with a queued deploy so the UI can open the live log
+  // before the first line is written.
+  startAsync(project, opts = {}) {
+    const deploy = this.createDeploy(project, opts);
+    this.enqueue(() => this.runInner(project, deploy, opts));
+    return deploy;
+  }
+
+  createDeploy(project, opts) {
+    const deploy = {
+      id: rid('d'),
+      projectId: project.id,
+      commit: opts.commit || null,
+      message: opts.message || '',
+      reason: opts.reason || 'deploy',
+      status: 'queued',
+      startedAt: nowIso(),
+      finishedAt: null,
+      kind: null,
+      outDir: null,
+      startCmd: null,
+      buildCmd: null,
+      port: null,
+      error: null,
+      url: null,
+    };
+    project.deploys.unshift(deploy);
+    if (project.deploys.length > 20) project.deploys.length = 20;
+    this.store.save();
+    return deploy;
+  }
+
+  async runInner(project, deploy, opts) {
+    const dir = path.join(this.dataDir, 'builds', deploy.id);
+    const log = (line, kind) => this.log(deploy.id, line, kind);
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir, { recursive: true });
+
+      const parsed = parseRepo(project.repo);
+      if (!parsed) throw new Error(`not a GitHub repo url: ${project.repo}`);
+      const ref = opts.commit || project.branch || 'main';
+
+      deploy.status = 'cloning';
+      this.store.save();
+      log(`$ fetch ${parsed.owner}/${parsed.repo}@${ref}`, 'cmd');
+
+      let commitInfo = null;
+      try {
+        commitInfo = await ghCommit(parsed.owner, parsed.repo, ref, this.token);
+      } catch (err) {
+        throw new Error(err.message);
+      }
+      if (commitInfo) {
+        deploy.commit = commitInfo.sha;
+        deploy.message = commitInfo.message;
+        log(`commit ${commitInfo.sha.slice(0, 7)} ${commitInfo.message}`, 'sys');
+      } else {
+        log('github api rate limited; using the branch archive', 'sys');
+        if (!deploy.commit) deploy.commit = ref;
+      }
+
+      const tar = await downloadTarball(parsed.owner, parsed.repo, deploy.commit, this.token);
+      log(`downloaded ${(tar.length / 1024).toFixed(0)}KB archive`, 'out');
+      const files = untar(tar, dir);
+      log(`unpacked ${files} files`, 'out');
+      this.store.save();
+
+      // ----- detect what kind of app this is -----
+      const pkgPath = path.join(dir, 'package.json');
+      let pkg = null;
+      if (fs.existsSync(pkgPath)) {
+        try { pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); } catch (err) {
+          throw new Error(`package.json is not valid JSON: ${err.message}`);
+        }
+      }
+      const scripts = (pkg && pkg.scripts) || {};
+      const hasBuild = Boolean(project.buildCmd || scripts.build);
+      const buildCmd = project.buildCmd || (scripts.build ? 'npm run build' : '');
+      const startCmd = project.startCmd
+        || (scripts.start ? 'npm start' : '')
+        || (pkg && pkg.main ? `node ${pkg.main}` : '')
+        || (fs.existsSync(path.join(dir, 'server.js')) ? 'node server.js' : '')
+        || (fs.existsSync(path.join(dir, 'index.js')) ? 'node index.js' : '')
+        || (fs.existsSync(path.join(dir, 'app.py')) ? 'python3 app.py' : '');
+
+      deploy.buildCmd = buildCmd;
+      deploy.startCmd = startCmd;
+
+      const env = { ...project.env };
+      if (pkg) {
+        deploy.status = 'building';
+        this.store.save();
+        const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
+        const install = lock ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund';
+        await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
+        if (hasBuild) await this.exec(deploy, dir, buildCmd, env, BUILD_TIMEOUT_MS);
+      } else if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
+        deploy.status = 'building';
+        this.store.save();
+        await this.exec(deploy, dir, 'python3 -m pip install --user -q -r requirements.txt', env, BUILD_TIMEOUT_MS);
+      }
+
+      // ----- pick the output directory -----
+      let outDir = project.outDir || null;
+      if (!outDir) {
+        outDir = '';
+        if (!pkg || hasBuild) {
+          for (const candidate of STATIC_OUT_DIRS) {
+            if (fs.existsSync(path.join(dir, candidate, 'index.html'))) { outDir = candidate; break; }
+          }
+        }
+        if (!outDir && fs.existsSync(path.join(dir, 'index.html'))) outDir = '.';
+      } else if (!fs.existsSync(path.join(dir, outDir))) {
+        throw new Error(`output directory "${outDir}" does not exist after the build`);
+      }
+
+      const isNode = Boolean(startCmd) && (project.kind !== 'static');
+      const staticReady = outDir !== null && fs.existsSync(path.join(dir, outDir, 'index.html'));
+
+      if (!isNode && !staticReady) {
+        throw new Error(pkg
+          ? 'nothing to serve: the build produced no index.html and package.json has no start script'
+          : 'nothing to serve: no index.html and no start script found');
+      }
+
+      deploy.kind = isNode ? 'node' : 'static';
+      deploy.outDir = isNode ? null : outDir;
+      deploy.appDir = dir;
+
+      if (isNode) {
+        deploy.status = 'starting';
+        this.store.save();
+        log(`$ ${startCmd}`, 'cmd');
+        const rec = await this.runner.start(project, deploy, env);
+        deploy.port = rec.port;
+      }
+
+      // success
+      for (const other of project.deploys) {
+        if (other.id !== deploy.id && other.status === 'live') {
+          other.status = 'superseded';
+          if (other.kind === 'node') await this.runner.stop(other.id, 'superseded by a newer deploy');
+        }
+      }
+      project.activeDeployId = deploy.id;
+      deploy.status = 'live';
+      deploy.finishedAt = nowIso();
+      deploy.url = `/p/${project.slug}/`;
+      this.store.save();
+      log(`live at ${deploy.url}`, 'sys');
+      log(`build finished in ${Math.round((Date.now() - Date.parse(deploy.startedAt)) / 1000)}s`, 'sys');
+      this.cleanup(project, deploy);
+      return deploy;
+    } catch (err) {
+      deploy.status = 'failed';
+      deploy.error = String(err.message || err).slice(0, 400);
+      deploy.finishedAt = nowIso();
+      this.store.save();
+      log(`build failed: ${deploy.error}`, 'err');
+      return deploy;
+    }
+  }
+
+  exec(deploy, cwd, cmd, env, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      this.log(deploy.id, `$ ${cmd}`, 'cmd');
+      const child = spawn('/bin/sh', ['-lc', cmd], {
+        cwd,
+        env: { ...process.env, ...env, CI: '1', NODE_ENV: 'production', npm_config_fund: 'false', npm_config_audit: 'false' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* gone */ }
+        reject(new Error(`${cmd} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      }, timeoutMs);
+      if (timer.unref) timer.unref();
+      const pipe = (stream, kind) => {
+        let rest = '';
+        stream.setEncoding('utf8');
+        stream.on('data', (chunk) => {
+          rest += chunk;
+          const lines = rest.split('\n');
+          rest = lines.pop();
+          for (const line of lines) this.log(deploy.id, line.slice(0, 2000), kind);
+        });
+        stream.on('end', () => { if (rest) this.log(deploy.id, rest.slice(0, 2000), kind); });
+      };
+      pipe(child.stdout, 'out');
+      pipe(child.stderr, 'err');
+      child.on('error', (err) => { clearTimeout(timer); reject(err); });
+      child.on('exit', (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) return resolve();
+        reject(new Error(`${cmd} exited with code ${code}${signal ? ` (${signal})` : ''}`));
+      });
+    });
+  }
+
+  // Keep the last three builds, drop the rest so the small disk does not fill.
+  cleanup(project, deploy) {
+    const keep = new Set(project.deploys.slice(0, 3).map((d) => d.id));
+    const buildsDir = path.join(this.dataDir, 'builds');
+    fs.readdir(buildsDir, { withFileTypes: true }, (err, entries) => {
+      if (err) return;
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (keep.has(entry.name)) continue;
+        if (entry.name === deploy.id) continue;
+        const running = this.runner.running.has(entry.name);
+        if (running) continue;
+        fs.rm(path.join(buildsDir, entry.name), { recursive: true, force: true }, () => {});
+      }
+    });
+  }
+}
+
+// ---------- reverse proxy ----------
+
+function proxyTo(port, req, res, targetPath) {
+  const headers = { ...req.headers };
+  delete headers.host;
+  delete headers.connection;
+  headers['x-forwarded-host'] = req.headers['x-forwarded-host'] || req.headers.host || '';
+  headers['x-forwarded-proto'] = 'https';
+  const opts = { host: '127.0.0.1', port, path: targetPath || '/', method: req.method, headers };
+  const upstream = http.request(opts, (up) => {
+    const out = { ...up.headers };
+    delete out.connection;
+    delete out['transfer-encoding'];
+    res.writeHead(up.statusCode || 502, out);
+    up.pipe(res);
+  });
+  upstream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<h1>502</h1><p>The app is not answering on its port. Check the deploy log.</p>');
+    } else {
+      res.end();
+    }
+  });
+  req.pipe(upstream);
+}
+
+const SERVE_MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+  '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
+  '.pdf': 'application/pdf', '.wasm': 'application/wasm', '.map': 'application/json; charset=utf-8',
+};
+
+function serveFrom(baseDir, urlPath, res) {
+  let rel;
+  try { rel = decodeURIComponent(urlPath.split('?')[0]); } catch { rel = urlPath; }
+  rel = rel.replace(/^\/+/, '');
+  if (!rel || rel.endsWith('/')) rel += 'index.html';
+  const full = path.resolve(baseDir, rel);
+  const root = path.resolve(baseDir);
+  if (!full.startsWith(root + path.sep) && full !== root) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('forbidden');
+    return;
+  }
+  fs.stat(full, (err, stat) => {
+    if (!err && stat.isDirectory()) return serveFrom(baseDir, `${rel.replace(/\/?$/, '')}/index.html`, res);
+    if (err || !stat.isFile()) {
+      if (!path.extname(rel)) return serveFrom(baseDir, 'index.html', res);
+      res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<h1>404</h1><p>Not found in this deploy.</p>');
+      return;
+    }
+    const ext = path.extname(full).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': SERVE_MIME[ext] || 'application/octet-stream',
+      'Content-Length': stat.size,
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=60',
+    });
+    fs.createReadStream(full).pipe(res);
+  });
+}
+
+// ---------- platform ----------
+
+module.exports = function createPlatform(opts) {
+  const rootDir = opts.rootDir;
+  const getSession = opts.getSession;
+  const dataDir = path.join(rootDir, 'data');
+  const store = new Store({
+    file: path.join(dataDir, 'platform.json'),
+    supabaseUrl: process.env.SUPABASE_URL,
+    supabaseKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  });
+  store.loadSync();
+  const bus = new LogBus(path.join(dataDir, 'logs'));
+  const runner = new Runner(store, bus, rootDir);
+  const engine = new Engine({ store, bus, runner, dataDir, token: process.env.GITHUB_TOKEN || '' });
+  const startedAt = Date.now();
+  const ready = store.loadRemote();
+
+  for (const project of store.data.projects) {
+    for (const deploy of project.deploys) {
+      if (deploy.status === 'live' || deploy.status === 'restarting' || deploy.status === 'starting') {
+        deploy.status = 'stopped';
+        deploy.error = 'the instance restarted; press Deploy to bring it back';
+      }
+    }
+  }
+  store.save();
+
+  function json(res, status, body) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  }
+
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks = [];
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > 200 * 1024) { reject(new Error('body too large')); req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('bad json')); }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function projectView(project) {
+    return {
+      id: project.id,
+      slug: project.slug,
+      name: project.name,
+      repo: project.repo,
+      branch: project.branch,
+      kind: project.kind || 'auto',
+      buildCmd: project.buildCmd || '',
+      startCmd: project.startCmd || '',
+      outDir: project.outDir || '',
+      autoRestart: project.autoRestart !== false,
+      env: project.env || {},
+      activeDeployId: project.activeDeployId,
+      createdAt: project.createdAt,
+      deploys: project.deploys.map((d) => ({
+        id: d.id, commit: d.commit, message: d.message, status: d.status, reason: d.reason,
+        kind: d.kind, startedAt: d.startedAt, finishedAt: d.finishedAt, error: d.error,
+        url: d.url, port: d.port, running: runner.running.has(d.id),
+      })),
+      url: project.slug ? `/p/${project.slug}/` : null,
+      running: project.deploys.some((d) => runner.running.has(d.id)),
+    };
+  }
+
+  function systemView() {
+    const os = require('node:os');
+    let disk = null;
+    try {
+      const st = fs.statfsSync(dataDir);
+      disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize };
+    } catch { disk = null; }
+    const available = typeof os.availableMemory === 'function' ? os.availableMemory() : os.freemem();
+    return {
+      uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+      node: process.version,
+      memory: { total: os.totalmem(), free: os.freemem(), available, rss: process.memoryUsage().rss },
+      disk,
+      runningApps: runner.running.size,
+      maxApps: MAX_APPS,
+      store: { where: store.lastSync.where, remote: store.remote, lastSync: store.lastSync },
+      tokenConfigured: Boolean(process.env.GITHUB_TOKEN),
+      projects: store.data.projects.length,
+    };
+  }
+
+  async function handle(req, res, url) {
+    const p = url.pathname;
+
+    const projMatch = p.match(/^\/p\/([a-z0-9-]+)(\/.*)?$/);
+    if (projMatch) {
+      const project = store.data.projects.find((x) => x.slug === projMatch[1]);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (!projMatch[2]) { res.writeHead(302, { Location: `/p/${project.slug}/` }); res.end(); return true; }
+      const deploy = project.deploys.find((d) => d.id === project.activeDeployId);
+      if (!deploy) { json(res, 503, { error: 'no active deploy', hint: 'press Deploy' }); return true; }
+      serveDeploy(deploy, req, res, `/p/${project.slug}`);
+      return true;
+    }
+
+    const depMatch = p.match(/^\/d\/(d_[a-f0-9]+)(\/.*)?$/);
+    if (depMatch) {
+      const found = engine.deployOf(depMatch[1]);
+      if (!found) { json(res, 404, { error: 'no such deploy' }); return true; }
+      if (!depMatch[2]) { res.writeHead(302, { Location: `/d/${depMatch[1]}/` }); res.end(); return true; }
+      serveDeploy(found.deploy, req, res, `/d/${depMatch[1]}`);
+      return true;
+    }
+
+    if (p === '/deploy.html') {
+      if (!getSession(req)) { res.writeHead(302, { Location: '/' }); res.end(); return true; }
+      return false;
+    }
+
+    if (!p.startsWith('/api/')) return false;
+
+    const session = getSession(req);
+    if (!session) { json(res, 401, { error: 'not signed in' }); return true; }
+    const method = req.method || 'GET';
+
+    if (p === '/api/platform' && method === 'GET') {
+      json(res, 200, {
+        projects: store.data.projects.map(projectView),
+        system: systemView(),
+        user: { email: session.email, name: session.name },
+      });
+      return true;
+    }
+
+    if (p === '/api/platform/system' && method === 'GET') { json(res, 200, systemView()); return true; }
+
+    if (p === '/api/projects' && method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      const parsed = parseRepo(body.repo);
+      if (!parsed) { json(res, 400, { error: 'Enter a GitHub repo, like https://github.com/owner/repo' }); return true; }
+      let slug = slugify(body.slug || body.name || parsed.repo);
+      if (store.data.projects.some((x) => x.slug === slug)) slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+      const project = {
+        id: rid('p'),
+        slug,
+        name: (body.name || parsed.repo).toString().slice(0, 60),
+        repo: `https://github.com/${parsed.owner}/${parsed.repo}`,
+        branch: (body.branch || 'main').toString().slice(0, 60),
+        kind: body.kind === 'static' || body.kind === 'node' ? body.kind : 'auto',
+        buildCmd: (body.buildCmd || '').toString().slice(0, 200),
+        startCmd: (body.startCmd || '').toString().slice(0, 200),
+        outDir: (body.outDir || '').toString().slice(0, 100),
+        autoRestart: true,
+        env: {},
+        owner: session.email || '',
+        createdAt: nowIso(),
+        activeDeployId: null,
+        deploys: [],
+      };
+      store.data.projects.unshift(project);
+      store.save();
+      const deploy = engine.startAsync(project, { reason: 'first deploy' });
+      json(res, 201, { project: projectView(project), deployId: deploy.id, status: deploy.status });
+      return true;
+    }
+
+    const projRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)(\/[a-z]+)?$/);
+    if (projRoute) {
+      const project = engine.project(projRoute[1]);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      const sub = projRoute[2] || '';
+
+      if (!sub && method === 'GET') { json(res, 200, { project: projectView(project) }); return true; }
+
+      if (!sub && method === 'DELETE') {
+        for (const d of project.deploys) await runner.stop(d.id, 'project deleted');
+        store.data.projects = store.data.projects.filter((x) => x.id !== project.id);
+        store.save();
+        json(res, 200, { deleted: true });
+        return true;
+      }
+
+      if (sub === '/deploy' && method === 'POST') {
+        let body = {};
+        try { body = await readBody(req); } catch { /* empty body is fine */ }
+        const deploy = engine.startAsync(project, { reason: body.reason || 'manual deploy' });
+        json(res, 200, { deployId: deploy.id, status: deploy.status });
+        return true;
+      }
+
+      if (sub === '/rollback' && method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const target = project.deploys.find((d) => d.id === body.deployId);
+        if (!target) { json(res, 404, { error: 'no such deploy' }); return true; }
+        if (!target.commit) { json(res, 400, { error: 'that deploy has no commit recorded' }); return true; }
+        const deploy = engine.startAsync(project, { commit: target.commit, message: target.message, reason: `rollback to ${target.commit.slice(0, 7)}` });
+        json(res, 200, { deployId: deploy.id, status: deploy.status });
+        return true;
+      }
+
+      if (sub === '/env' && (method === 'POST' || method === 'DELETE')) {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const key = String(body.key || '').trim();
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) { json(res, 400, { error: 'variable names are letters, digits and _' }); return true; }
+        project.env = project.env || {};
+        if (method === 'DELETE') delete project.env[key];
+        else project.env[key] = String(body.value === undefined ? '' : body.value).slice(0, 4000);
+        store.save();
+        json(res, 200, { project: projectView(project) });
+        return true;
+      }
+
+      if (sub === '/settings' && method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        for (const field of ['branch', 'buildCmd', 'startCmd', 'outDir', 'name']) {
+          if (typeof body[field] === 'string') project[field] = body[field].slice(0, 200);
+        }
+        if (body.kind === 'static' || body.kind === 'node' || body.kind === 'auto') project.kind = body.kind;
+        if (typeof body.autoRestart === 'boolean') project.autoRestart = body.autoRestart;
+        store.save();
+        json(res, 200, { project: projectView(project) });
+        return true;
+      }
+      json(res, 404, { error: 'unknown project route' });
+      return true;
+    }
+
+    const depRoute = p.match(/^\/api\/deploys\/(d_[a-f0-9]+)(\/[a-z]+)?$/);
+    if (depRoute) {
+      const found = engine.deployOf(depRoute[1]);
+      if (!found) { json(res, 404, { error: 'no such deploy' }); return true; }
+      const sub = depRoute[2] || '';
+      if (sub === '/logs') { bus.attach(found.deploy.id, req, res); return true; }
+      if (sub === '/log') {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(bus.history(found.deploy.id).map((l) => `${l.t} ${l.line}`).join('\n'));
+        return true;
+      }
+      if (sub === '/stop' && method === 'POST') {
+        await runner.stop(found.deploy.id, 'stopped by hand');
+        found.deploy.status = 'stopped';
+        store.save();
+        json(res, 200, { stopped: true });
+        return true;
+      }
+      json(res, 200, { deploy: found.deploy });
+      return true;
+    }
+
+    json(res, 404, { error: 'unknown api route' });
+    return true;
+  }
+
+  function serveDeploy(deploy, req, res, prefix) {
+    const rest = req.url.slice(prefix.length) || '/';
+    const target = rest.startsWith('/') ? rest : `/${rest}`;
+    if (deploy.kind === 'node') {
+      const rec = runner.running.get(deploy.id);
+      if (!rec) {
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<h1>This deploy is not running</h1><p>Its process is not alive. Open the deploy log, or press Deploy again.</p>');
+        return;
+      }
+      proxyTo(rec.port, req, res, target);
+      return;
+    }
+    const base = path.join(dataDir, 'builds', deploy.id, deploy.outDir === '.' ? '' : deploy.outDir || '');
+    serveFrom(base, target, res);
+  }
+
+  return {
+    handle,
+    ready,
+    store,
+    bus,
+    runner,
+    engine,
+    systemView,
+    stopAll: async () => {
+      for (const id of [...runner.running.keys()]) await runner.stop(id, 'shutdown');
+    },
+  };
+};
