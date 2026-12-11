@@ -58,6 +58,19 @@ var STR = {
   tokenNone: ['مفيش مفاتيح.', 'No tokens.'],
   tokenHint: ['الاستخدام: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy', 'Use: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy'],
   newProject: ['مشروع جديد', 'New Project'],
+  ghTitle: ['من GitHub', 'From GitHub'],
+  ghDesc: ['اختار ريبو وفرع، وانشر.', 'Pick a repo and a branch, then deploy.'],
+  ghConnectTitle: ['١. حساب GitHub', '1. GitHub account'],
+  ghConnectBody: ['الريبوهات العامة بتشتغل على طول من غير توصيل. الريبوهات الخاصة وقايمة ريبوهاتك محتاجة تطبيق GitHub OAuth على حسابك (مجاني، وتفويض واحد): GitHub ← Settings ← Developer settings ← OAuth Apps ← New OAuth App، وبعدها GITHUB_CLIENT_ID و GITHUB_CLIENT_SECRET في متغيرات البيئة.', 'Public repos deploy right away, no connection needed. Your own repo list and private repos need a GitHub OAuth app on your account (free, one authorization): GitHub -> Settings -> Developer settings -> OAuth Apps -> New OAuth App, then set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in the environment.'],
+  ghConnectGo: ['وصّل GitHub', 'Connect GitHub'],
+  ghRepo: ['الريبو', 'Repository'],
+  ghRepoHint: ['اللينك الكامل أو owner/repo', 'Full link or owner/repo'],
+  ghCheck: ['هات الفروع', 'Read branches'],
+  ghChecking: ['بنجيب الفروع…', 'Reading branches…'],
+  ghDeploy: ['انشر الريبو ده', 'Deploy this repo'],
+  ghPrivate: ['خاص', 'private'],
+  ghPublic: ['عام', 'public'],
+  ghBranches: ['الفروع', 'Branches'],
   chooseType: ['تعمل إيه؟', 'What are you creating?'],
   chooseTypeSub: ['اختار النوع، وبعدها باقي التفاصيل.', 'Pick a type, then the rest of the details.'],
   search: ['ابحث في المشاريع', 'Search projects'],
@@ -388,6 +401,7 @@ function emptyState() {
       '<button class="btn primary" data-act="new-web">' + t('emptyCta') + '</button>' +
       '<div class="newcards">' +
         newCard('web', 'ws', 'wsDesc', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/>') +
+        newCard('github', 'ghTitle', 'ghDesc', '<path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5.2v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 3.3 5.8 3.6 5.8 3.6a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 10c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>') +
         newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
         newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
         newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
@@ -949,6 +963,7 @@ function typeChooser() {
   var html = '<p class="note" style="margin-bottom:14px">' + t('chooseTypeSub') + '</p>' +
     '<div class="newcards" style="grid-template-columns:1fr 1fr;margin-top:0">' +
       newCard('web', 'ws', 'wsDesc', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/>') +
+      newCard('github', 'ghTitle', 'ghDesc', '<path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5.2v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 3.3 5.8 3.6 5.8 3.6a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 10c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>') +
       newCard('static', 'ss', 'ssDesc', '<path d="M8 3h8l4 4v14H4V3z"/><path d="M8 12h8M8 16h5"/>') +
       newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
       newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
@@ -959,6 +974,7 @@ function typeChooser() {
 }
 
 function createModal(kind) {
+  if (kind === 'github') return githubModal();
   if (kind === 'database') return databaseModal();
   if (kind === 'cron') return cronModal();
   if (kind === 'upload') return uploadModal();
@@ -1019,6 +1035,94 @@ function submitCreate() {
     msg.textContent = (err && err.message) || t('err');
   });
 }
+function githubModal() {
+  var body = '' +
+    '<div class="field"><label>' + t('ghConnectTitle') + '</label>' +
+      '<div class="note" id="g-connect">' + t('ghConnectBody') + '</div></div>' +
+    '<div class="field"><label for="g-repo">' + t('ghRepo') + '</label>' +
+      '<input id="g-repo" class="mono-input" type="text" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false">' +
+      '<div class="hint">' + t('ghRepoHint') + '</div></div>' +
+    '<div id="g-result"></div>' +
+    '<div class="msg" id="g-msg"></div>';
+  openModal(t('ghTitle'), body,
+    '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
+    '<button class="btn" id="g-check">' + t('ghCheck') + '</button>');
+  el('g-check').addEventListener('click', checkGithubRepo);
+  el('g-repo').addEventListener('keydown', function (e) { if (e.key === 'Enter') checkGithubRepo(); });
+  el('g-repo').focus();
+  // With an OAuth app configured the connect step is a real button; without one the
+  // instructions above it are what actually gets him there.
+  api('/api/github/status').then(function (s) {
+    var box = el('g-connect');
+    if (box && s && s.oauthConfigured) {
+      box.innerHTML = '<a class="btn primary sm" href="/auth/github">' + t('ghConnectGo') + '</a>';
+    }
+  }).catch(function () { /* the instructions still stand */ });
+}
+
+function checkGithubRepo() {
+  var input = el('g-repo').value.trim();
+  var msg = el('g-msg');
+  var btn = el('g-check');
+  msg.className = 'msg';
+  msg.textContent = '';
+  if (!/github\.com\/[^\/\s]+\/[^\/\s]+/i.test(input) && !/^[\w.-]+\/[\w.-]+$/.test(input)) {
+    msg.className = 'msg err';
+    msg.textContent = t('badRepo');
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = t('ghChecking');
+  api('/api/github/repo?input=' + encodeURIComponent(input)).then(function (r) {
+    btn.disabled = false;
+    btn.textContent = t('ghCheck');
+    var opts = r.branches.map(function (b) {
+      return '<option value="' + esc(b) + '"' + (b === r.defaultBranch ? ' selected' : '') + '>' + esc(b) + '</option>';
+    }).join('');
+    el('g-result').innerHTML =
+      '<div class="card" style="margin:12px 0"><div class="card-b">' +
+        '<div class="t-name">' + esc(r.fullName) + ' <span class="tag">' + (r.private ? t('ghPrivate') : t('ghPublic')) + '</span></div>' +
+        (r.description ? '<div class="note" style="margin-top:4px">' + esc(r.description) + '</div>' : '') +
+        '<div class="field" style="margin-top:10px"><label for="g-branch">' + t('ghBranches') + '</label>' +
+          '<select id="g-branch">' + opts + '</select></div>' +
+        '<div class="field"><label for="g-name">' + t('name') + '</label>' +
+          '<input id="g-name" type="text" value="' + esc(r.repo) + '" autocomplete="off"></div>' +
+        '<button class="btn primary" id="g-deploy">' + t('ghDeploy') + '</button>' +
+      '</div></div>';
+    el('g-deploy').addEventListener('click', function () {
+      var b = el('g-deploy');
+      b.disabled = true;
+      b.textContent = t('creating');
+      api('/api/projects', {
+        method: 'POST',
+        body: {
+          repo: r.repoUrl,
+          branch: el('g-branch').value,
+          name: el('g-name').value.trim() || r.repo,
+          kind: 'auto'
+        }
+      }).then(function (res) {
+        closeModal();
+        toast(t('createOk'));
+        return load().then(function () {
+          if (res && res.deployId) openLogs(res.deployId, res.project && res.project.id);
+        });
+      }).catch(function (err) {
+        b.disabled = false;
+        b.textContent = t('ghDeploy');
+        msg.className = 'msg err';
+        msg.textContent = (err && err.message) || t('err');
+      });
+    });
+  }).catch(function (err) {
+    btn.disabled = false;
+    btn.textContent = t('ghCheck');
+    el('g-result').innerHTML = '';
+    msg.className = 'msg err';
+    msg.textContent = (err && err.message) || t('err');
+  });
+}
+
 function databaseModal() {
   var body = '' +
     '<div class="field"><label for="d-name">' + t('dbName') + '</label>' +
