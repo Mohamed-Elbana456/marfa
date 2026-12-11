@@ -58,7 +58,7 @@ class Store {
   }
 
   async loadRemote() {
-    if (!this.remote) return;
+    if (!this.remote) { this.hydrated = true; return; }
     try {
       const res = await fetch(`${this.sbUrl}/storage/v1/object/${this.bucket}/${this.object}`, {
         headers: { apikey: this.sbKey, Authorization: `Bearer ${this.sbKey}` },
@@ -75,11 +75,15 @@ class Store {
     } catch (err) {
       this.lastSync = { at: nowIso(), ok: false, error: String(err.message).slice(0, 200), where: 'supabase' };
       console.error(`platform: storage read failed: ${err.message}`);
+    } finally {
+      this.hydrated = true;
+      if (this.unsaved) this.save();
     }
   }
 
   save() {
     const body = JSON.stringify(this.data, null, 2);
+    this.unsaved = body;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
@@ -89,6 +93,9 @@ class Store {
       console.error(`platform: cannot write ${this.file}: ${err.message}`);
     }
     if (!this.remote) return;
+    // Until the stored copy has been read, a push would overwrite it with the
+    // empty document this process started with.
+    if (!this.hydrated) return;
     clearTimeout(this.pending);
     this.pending = setTimeout(() => { this.pushRemote(body).catch(() => {}); }, 400);
     if (this.pending.unref) this.pending.unref();
@@ -145,6 +152,41 @@ function ghHeaders(token) {
   const h = { 'User-Agent': 'marfa-deploy', Accept: 'application/vnd.github+json' };
   if (token) h.Authorization = `Bearer ${token}`;
   return h;
+}
+
+// The git smart-protocol advertisement lists every branch head with its SHA.
+// It has no rate limit, unlike the REST API, and needs no git binary.
+async function refsFromGitProtocol(owner, repo, token) {
+  const url = `https://github.com/${owner}/${repo}/info/refs?service=git-upload-pack`;
+  const res = await fetch(url, { headers: ghHeaders(token) });
+  if (!res.ok) return null;
+  const text = await res.text();
+  const map = {};
+  const re = /([0-9a-f]{40}) refs\/(heads|tags)\/([^\s\0]+)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m[2] === 'heads') map[m[3]] = m[1];
+  }
+  return Object.keys(map).length ? map : null;
+}
+
+// Branch or tag name -> commit SHA. Tries the git protocol first, then the API.
+async function resolveCommit(owner, repo, ref, token) {
+  if (/^[0-9a-f]{40}$/i.test(ref)) return { sha: ref, message: '', source: 'given' };
+  try {
+    const heads = await refsFromGitProtocol(owner, repo, token);
+    if (heads && heads[ref]) {
+      let message = '';
+      try {
+        const info = await ghCommit(owner, repo, heads[ref], token);
+        if (info && info.message) message = info.message;
+      } catch { /* the SHA is what matters */ }
+      return { sha: heads[ref], message, source: 'git-protocol' };
+    }
+  } catch { /* fall through to the API */ }
+  const info = await ghCommit(owner, repo, ref, token);
+  if (info && info.sha) return { sha: info.sha, message: info.message || '', source: 'api' };
+  return null;
 }
 
 async function ghCommit(owner, repo, ref, token) {
@@ -541,7 +583,7 @@ class Engine {
 
       let commitInfo = null;
       try {
-        commitInfo = await ghCommit(parsed.owner, parsed.repo, ref, this.token);
+        commitInfo = await resolveCommit(parsed.owner, parsed.repo, ref, this.token);
       } catch (err) {
         throw new Error(err.message);
       }
@@ -550,8 +592,8 @@ class Engine {
         deploy.message = commitInfo.message;
         log(`commit ${commitInfo.sha.slice(0, 7)} ${commitInfo.message}`, 'sys');
       } else {
-        log('github api rate limited; using the branch archive', 'sys');
-        if (!deploy.commit) deploy.commit = ref;
+        log('could not read the commit sha; using the branch archive', 'sys');
+        deploy.commit = ref;
       }
 
       const tar = await downloadTarball(parsed.owner, parsed.repo, deploy.commit, this.token);
@@ -779,6 +821,31 @@ function serveFrom(baseDir, urlPath, res) {
 
 // ---------- platform ----------
 
+// The container's own memory limit, not the host's: on a 512MB instance
+// os.totalmem() reports the machine and would look like a lie.
+function memoryView() {
+  const os = require('node:os');
+  const read = (file) => {
+    try { return fs.readFileSync(file, 'utf8').trim(); } catch { return null; }
+  };
+  let limit = null;
+  const v2 = read('/sys/fs/cgroup/memory.max');
+  if (v2 && v2 !== 'max') limit = Number(v2);
+  if (!limit) {
+    const v1 = read('/sys/fs/cgroup/memory/memory.limit_in_bytes');
+    const n = v1 ? Number(v1) : 0;
+    if (n > 0 && n < 1e15) limit = n;
+  }
+  let used = null;
+  const cur = read('/sys/fs/cgroup/memory.current') || read('/sys/fs/cgroup/memory/memory.usage_in_bytes');
+  if (cur) used = Number(cur);
+  if (limit && used) {
+    return { limit, used, available: Math.max(0, limit - used), total: limit, source: 'cgroup' };
+  }
+  const available = typeof os.availableMemory === 'function' ? os.availableMemory() : os.freemem();
+  return { limit: null, used: null, available, total: os.totalmem(), source: 'host' };
+}
+
 module.exports = function createPlatform(opts) {
   const rootDir = opts.rootDir;
   const getSession = opts.getSession;
@@ -793,17 +860,24 @@ module.exports = function createPlatform(opts) {
   const runner = new Runner(store, bus, rootDir);
   const engine = new Engine({ store, bus, runner, dataDir, token: process.env.GITHUB_TOKEN || '' });
   const startedAt = Date.now();
-  const ready = store.loadRemote();
 
-  for (const project of store.data.projects) {
-    for (const deploy of project.deploys) {
-      if (deploy.status === 'live' || deploy.status === 'restarting' || deploy.status === 'starting') {
-        deploy.status = 'stopped';
-        deploy.error = 'the instance restarted; press Deploy to bring it back';
+  // Nothing that was running before this process started is running now: the
+  // child processes died with the old container. Mark them once the stored
+  // copy is in memory, never before, or the restore would overwrite the marks.
+  function markStaleDeploys() {
+    for (const project of store.data.projects) {
+      for (const deploy of project.deploys) {
+        if (deploy.status === 'live' || deploy.status === 'restarting' || deploy.status === 'starting') {
+          deploy.status = 'stopped';
+          deploy.error = 'the instance restarted; press Deploy to bring it back';
+        }
       }
     }
   }
-  store.save();
+  const ready = store.loadRemote().then(() => {
+    markStaleDeploys();
+    store.save();
+  });
 
   function json(res, status, body) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -852,17 +926,16 @@ module.exports = function createPlatform(opts) {
   }
 
   function systemView() {
-    const os = require('node:os');
     let disk = null;
     try {
       const st = fs.statfsSync(dataDir);
       disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize };
     } catch { disk = null; }
-    const available = typeof os.availableMemory === 'function' ? os.availableMemory() : os.freemem();
     return {
       uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
       node: process.version,
-      memory: { total: os.totalmem(), free: os.freemem(), available, rss: process.memoryUsage().rss },
+      memory: memoryView(),
+      rss: process.memoryUsage().rss,
       disk,
       runningApps: runner.running.size,
       maxApps: MAX_APPS,
