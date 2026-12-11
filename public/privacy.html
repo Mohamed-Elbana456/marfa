@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>سياسة الخصوصية — مرفأ</title>
+<meta name="description" content="سياسة الخصوصية في مرفأ: إيه اللي بنحفظه، وفين، وإزاي تمسحه.">
+<meta name="theme-color" content="#0d0d0d">
+<meta name="robots" content="index">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0b'/%3E%3Cpath d='M18 34l14-13 14 13M18 47l14-13 14 13' stroke='%237e64fb' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0d0d;--surface:#141414;--line:#272727;
+  --fg:#fff;--fg-2:#e3e3e3;--fg-3:#b3b3b3;--fg-4:#8f8f8f;--iris-2:#968dfa;
+  --ff:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg-2);font-family:var(--ff);font-size:16px;line-height:1.9;
+  padding:clamp(20px,5vw,56px) clamp(16px,5vw,32px);display:flex;justify-content:center}
+main{width:100%;max-width:640px}
+a{color:var(--iris-2)}
+a:hover{text-decoration:underline}
+h1{font-size:clamp(1.25rem,4.6vw,1.5rem);color:var(--fg);margin:0 0 6px;font-weight:600;line-height:1.5}
+h2{font-size:1rem;color:var(--fg);margin:26px 0 6px;font-weight:600}
+p,li{font-size:.92rem;color:var(--fg-3)}
+p{margin:0 0 10px}
+ul{margin:0 0 10px;padding-inline-start:20px}
+li{margin-bottom:4px}
+.upd{font-size:.78rem;color:var(--fg-4)}
+.top{margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.back{font-size:.82rem;color:var(--fg-4);text-decoration:none}
+.back:hover{color:var(--fg)}
+[dir="ltr"] .ar,.ar[hidden]{display:none}
+html[lang="en"] .ar{display:none}
+html[lang="en"] .en{display:block}
+.en{display:none}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em;color:var(--fg-2)}
+.langsw{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-inline-start:10px}
+.langsw button{font-family:var(--ff);font-size:.72rem;color:var(--fg-4);background:none;border:0;padding:5px 10px;cursor:pointer}
+.langsw button.on{background:rgba(126,100,251,.16);color:#fff}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <a class="back" href="/">← <span class="ar">رجوع</span><span class="en">Back</span></a>
+    <span class="langsw" role="group" aria-label="اللغة">
+      <button type="button" data-lang="ar" class="on">عربي</button>
+      <button type="button" data-lang="en">EN</button>
+    </span>
+  </div>
+
+  <div class="ar">
+    <h1>سياسة الخصوصية</h1>
+    <p class="upd">آخر تحديث: 11 ديسمبر 2026</p>
+
+    <h2>إيه اللي بنحفظه</h2>
+    <ul>
+      <li>لو عملت حساب بإيميل: الإيميل، والاسم اللي تكتبه، وهاش لكلمة المرور. كلمة المرور نفسها مش بتتحفظ ومش بتتسجل في أي مكان.</li>
+      <li>لو دخلت بحساب GitHub أو Google: المعرّف الرقمي بتاع الحساب، والاسم، والإيميل اللي المزوّد بيبعته.</li>
+      <li>مفيش تحليلات، ومفيش إعلانات، ومفيش بيع بيانات.</li>
+    </ul>
+
+    <h2>الكوكيز</h2>
+    <p>كوكي واحد اسمه <code>marfa_session</code> بيفضل معاك 7 أيام عشان تفضل داخل. HttpOnly، وSameSite=Lax. وكوكي مؤقت <code>marfa_state</code> بيتبعت وبيتشال جوه نفس خطوة الدخول بـ GitHub أو Google.</p>
+
+    <h2>فين البيانات</h2>
+    <p>الحسابات محفوظة في قاعدة بيانات مستضافة عند Supabase، والسيرفر بتاع الموقع على Render. مفيش حد تالت بياخد البيانات غير اللي بيلزم لتشغيل الخدمة.</p>
+
+    <h2>كلمة المرور</h2>
+    <p>بنتحقق منها بـ scrypt بملح مختلف لكل حساب. الهاش بس هو اللي بيتحفظ، ومحدش يقدر يرجّع كلمة المرور منه.</p>
+
+    <h2>مسح الحساب</h2>
+    <p>ابعت من الإيميل اللي سجّلت بيه على <a href="mailto:mohamedelbana100500@gmail.com">mohamedelbana100500@gmail.com</a> واطلب مسح الحساب، وبيتمسح بكامل بياناته.</p>
+  </div>
+
+  <div class="en">
+    <h1>Privacy policy</h1>
+    <p class="upd">Last updated: 11 December 2026</p>
+
+    <h2>What we store</h2>
+    <ul>
+      <li>If you create an email account: the email address, the name you type, and a hash of your password. The password itself is never stored or logged.</li>
+      <li>If you sign in with GitHub or Google: the numeric account id, the name, and the email address the provider sends.</li>
+      <li>No analytics, no ads, and no selling of data.</li>
+    </ul>
+
+    <h2>Cookies</h2>
+    <p>One cookie, <code>marfa_session</code>, keeps you signed in for 7 days. It is HttpOnly and SameSite=Lax. A short-lived <code>marfa_state</code> cookie is set and cleared within a GitHub or Google sign-in.</p>
+
+    <h2>Where the data lives</h2>
+    <p>Accounts are kept in a hosted database at Supabase; the site's server runs on Render. No other third party receives the data beyond what running the service requires.</p>
+
+    <h2>Passwords</h2>
+    <p>Passwords are checked with scrypt and a per-account salt. Only the hash is stored, and the password cannot be recovered from it.</p>
+
+    <h2>Deleting your account</h2>
+    <p>Email <a href="mailto:mohamedelbana100500@gmail.com">mohamedelbana100500@gmail.com</a> from the address you signed up with, and the account and all of its data are deleted.</p>
+  </div>
+</main>
+<script>
+(function(){
+  var btns=document.querySelectorAll(".langsw [data-lang]");
+  function apply(lang){
+    document.documentElement.setAttribute("lang",lang==="en"?"en":"ar");
+    document.documentElement.setAttribute("dir",lang==="en"?"ltr":"rtl");
+    document.title=(lang==="en"?"Privacy policy":"سياسة الخصوصية")+" — مرفأ";
+    for(var i=0;i<btns.length;i++) btns[i].classList.toggle("on",btns[i].getAttribute("data-lang")===lang);
+  }
+  for(var i=0;i<btns.length;i++){
+    btns[i].addEventListener("click",function(){ apply(this.getAttribute("data-lang")); });
+  }
+  apply("ar");
+})();
+</script>
+</body>
+</html>
