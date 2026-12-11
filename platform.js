@@ -340,6 +340,11 @@ function downloadTarball(owner, repo, ref, token) {
         https.get(res.headers.location, { headers }, (r2) => collect(r2, resolve, reject)).on('error', reject);
         return;
       }
+      if (res.statusCode === 404 && ref === 'main') {
+        res.resume();
+        downloadTarball(owner, repo, 'master', token).then(resolve, reject);
+        return;
+      }
       if (res.statusCode !== 200) {
         res.resume();
         reject(new Error(`download failed (${res.statusCode})`));
