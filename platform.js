@@ -1245,6 +1245,24 @@ module.exports = function createPlatform(opts) {
   const bus = new LogBus(path.join(dataDir, 'logs'));
   const runner = new Runner(store, bus, rootDir);
   const engine = new Engine({ store, bus, runner, dataDir, token: process.env.GITHUB_TOKEN || '' });
+
+  // A GitHub token the user granted once through OAuth, kept per account in the
+  // same store as the projects so it survives a restart.
+  function setGithubToken(email, data) {
+    if (!email) throw new Error('no account for this connection');
+    store.data.connections = store.data.connections || {};
+    store.data.connections[email] = { ...data, at: nowIso() };
+    store.save();
+    return { login: data.login || '', scope: data.scope || '' };
+  }
+  function getGithubToken(email) {
+    const all = store.data.connections || {};
+    return (email && all[email]) || null;
+  }
+  function githubTokenFor(session) {
+    const own = getGithubToken(session && session.email);
+    return (own && own.token) || process.env.GITHUB_TOKEN || '';
+  }
   const startedAt = Date.now();
   const lastHit = new Map(); // deployId -> ms of the last request it served
   const touch = (deployId) => lastHit.set(deployId, Date.now());
@@ -1725,17 +1743,52 @@ module.exports = function createPlatform(opts) {
     // The GitHub card: read a repo and its branches before creating anything.
     // Works with no account for public repos; a server token covers private ones.
     if (p === '/api/github/status' && method === 'GET') {
+      const own = getGithubToken(session.email);
       json(res, 200, {
         oauthConfigured: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
         tokenConfigured: Boolean(process.env.GITHUB_TOKEN),
+        connected: Boolean(own && own.token),
+        login: (own && own.login) || '',
+        connectedAt: (own && own.at) || null,
       });
+      return true;
+    }
+
+    // His own repos, private ones included, through the token he granted.
+    if (p === '/api/github/repos' && method === 'GET') {
+      const token = githubTokenFor(session);
+      const own = getGithubToken(session.email);
+      if (!own || !own.token) { json(res, 401, { error: 'connect a GitHub account first' }); return true; }
+      const q = String(url.searchParams.get('q') || '').trim();
+      let list = [];
+      try {
+        const r = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member', {
+          headers: ghHeaders(token),
+        });
+        if (r.status === 401) { json(res, 401, { error: 'GitHub refused the saved token; connect again' }); return true; }
+        if (!r.ok) { json(res, 502, { error: `GitHub answered ${r.status}` }); return true; }
+        list = await r.json();
+      } catch (err) {
+        json(res, 502, { error: 'GitHub did not answer; try again' });
+        return true;
+      }
+      const repos = (Array.isArray(list) ? list : []).map((r) => ({
+        fullName: r.full_name,
+        name: r.name,
+        private: Boolean(r.private),
+        defaultBranch: r.default_branch || 'main',
+        description: String(r.description || '').slice(0, 160),
+        updatedAt: r.pushed_at || r.updated_at || null,
+        repoUrl: r.html_url,
+      })).filter((r) => !q || r.fullName.toLowerCase().includes(q.toLowerCase()));
+      json(res, 200, { login: (own && own.login) || '', repos: repos.slice(0, 100) });
       return true;
     }
 
     if (p === '/api/github/repo' && method === 'GET') {
       const parsed = parseRepo(url.searchParams.get('input') || '');
       if (!parsed) { json(res, 400, { error: 'Enter a repo link like https://github.com/owner/repo' }); return true; }
-      const token = process.env.GITHUB_TOKEN || '';
+      const token = githubTokenFor(session);
       const headers = ghHeaders(token);
       const full = `${parsed.owner}/${parsed.repo}`;
       let infoRes;
@@ -2251,6 +2304,8 @@ module.exports = function createPlatform(opts) {
     runner,
     engine,
     systemView,
+    setGithubToken,
+    getGithubToken,
     stopAll: async () => {
       for (const id of [...runner.running.keys()]) await runner.stop(id, 'shutdown');
     },
