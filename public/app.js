@@ -160,8 +160,8 @@ var D2 = {
   "متابعة بالبريد":"Continue with email",
   "بالمتابعة أنت موافق على شروط الاستخدام وسياسة الخصوصية.":"By continuing you agree to the terms of use and the privacy policy.",
   "لديك حساب بالفعل؟":"Already have an account?",
-  "تسجيل الدخول الحقيقي محتاج سيرفر.":"Real sign-in needs a server.",
-  "ينفع تستضيفه مجانًا على Render، وساعتها GitHub وGoogle يشتغلوا فعلاً.":"You can host it free on Render, and then GitHub and Google work for real.",
+  "تسجيل الدخول بالبريد مش مفعّل لسه.":"Email sign-in is not enabled yet.",
+  "استخدم GitHub أو Google دلوقتي.":"Use GitHub or Google for now.",
   "رجوع":"Back",
   "اللغة":"Language"
   ,
