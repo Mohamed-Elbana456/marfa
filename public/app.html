@@ -231,6 +231,10 @@ main{
 .stat .v.sm{font-size:1.1rem}
 .stat .s{color:var(--fg-2);font-size:11.5px;margin-top:2px}
 
+/* stats nested inside a card read as plain numbers, not boxes in a box */
+.card-b .stats .stat{background:transparent;border:0;padding:0}
+.card .card-b .stats{gap:18px}
+
 /* table */
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
@@ -396,11 +400,19 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
   .newcards{grid-template-columns:1fr 1fr}
 }
 @media (max-width:620px){
+  .topbar{gap:8px;padding:0 10px}
   .brand-name{display:none}
+  .search{margin-inline-start:2px;max-width:none}
+  .search input{padding-inline:30px 8px;font-size:12.5px}
+  .kbd{display:none}
+  #newBtn span{display:none}
+  #newBtn{padding:0 10px}
   .newcards{grid-template-columns:1fr}
   .grid-2{grid-template-columns:1fr}
   .empty{margin-top:3vh}
   .hide-sm{display:none}
+  .t-sub{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .page-head h1{font-size:1.15rem}
 }
 </style>
 </head>
@@ -427,7 +439,7 @@ html[dir=ltr] .drawer{transform:translateX(101%)}
   </div>
   <div class="top-actions">
     <span class="newmenu-wrap">
-      <button class="btn primary sm" id="newBtn" aria-haspopup="menu" aria-expanded="false">
+      <button class="btn primary sm" id="newBtn" aria-haspopup="menu" aria-expanded="false" aria-label="مشروع جديد">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         <span data-i18n="newProject">مشروع جديد</span>
       </button>
