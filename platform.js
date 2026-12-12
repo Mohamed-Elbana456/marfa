@@ -38,6 +38,17 @@ const KV_LIMITS = { keys: 100, valueChars: 4096 };
 // A project runs as a child process of MARFA, so it must never inherit MARFA's
 // own environment: Supabase keys, OAuth secrets and tokens live there.
 const CHILD_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'SHELL', 'USER', 'LOGNAME'];
+// A project that runs a process or a build shares this machine with MARFA and
+// every other project. Until there is real isolation, only the owner and the
+// accounts the owner names may do that. Everyone else gets static sites.
+function execAllowedFor(store, email) {
+  const who = String(email || '').toLowerCase();
+  if (!who) return false;
+  if (who === OWNER_EMAIL) return true;
+  const list = (store && store.data && store.data.allowExec) || [];
+  return list.map((e) => String(e).toLowerCase()).includes(who);
+}
+
 function childBaseEnv() {
   const out = {};
   for (const k of CHILD_ENV_KEYS) if (process.env[k] !== undefined) out[k] = process.env[k];
@@ -1079,7 +1090,7 @@ class Engine {
       }
 
       const needsRuntime = Boolean(startCmd) || Boolean(pkg) || fs.existsSync(path.join(dir, 'Procfile'));
-      if (needsRuntime && !execAllowed(project.owner)) {
+      if (needsRuntime && !execAllowedFor(this.store, project.owner)) {
         throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
       }
 
@@ -1636,17 +1647,6 @@ module.exports = function createPlatform(opts) {
     }
     if (moved) store.save();
     return moved;
-  }
-
-  // A project that runs a process or a build shares this machine with MARFA and
-  // every other project. Until there is real isolation, only the owner and the
-  // accounts the owner names may do that. Everyone else gets static sites.
-  function execAllowed(email) {
-    ensureShape();
-    const who = String(email || '').toLowerCase();
-    if (!who) return false;
-    if (who === OWNER_EMAIL) return true;
-    return (store.data.allowExec || []).map((e) => String(e).toLowerCase()).includes(who);
   }
 
   function ensureShape() {
@@ -2402,7 +2402,7 @@ module.exports = function createPlatform(opts) {
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
 
       // A database or a scheduled job is a project with no repo and no deploy.
-      if (body.kind === 'cron' && !execAllowed(session.email)) {
+      if (body.kind === 'cron' && !execAllowedFor(store, session.email)) {
         json(res, 403, { error: 'الحساب ده مسموح له ينشر مواقع ثابتة بس. المهمة المجدولة بتشغّل أوامر على السيرفر، فهي للمالك بس دلوقتي.' });
         return true;
       }
@@ -2425,7 +2425,7 @@ module.exports = function createPlatform(opts) {
           const schedule = String(body.schedule || '').trim();
           if (!command) { json(res, 400, { error: 'A job needs a command to run' }); return true; }
           if (!validSchedule(schedule)) { json(res, 400, { error: 'Schedule must be five fields, like */15 * * * *' }); return true; }
-        if (!execAllowed(session.email)) {
+        if (!execAllowedFor(store, session.email)) {
           json(res, 403, { error: 'الحساب ده مسموح له ينشر مواقع ثابتة بس. المهام المجدولة بتشغّل أوامر على نفس السيرفر، فهي للمالك بس دلوقتي.' });
           return true;
         }
