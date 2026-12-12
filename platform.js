@@ -659,7 +659,52 @@ class Runner {
 
   runningCount() { return this.running.size; }
 
+  // A background worker next to the web process: same build, no port, its own
+  // log lines, stopped with the deploy.
+  startWorker(project, deploy, env) {
+    const key = deploy.id + '#worker';
+    if (this.running.has(key)) return this.running.get(key);
+    if (!deploy.workerCmd) return null;
+    if (this.running.size >= MAX_APPS + 1) {
+      throw new Error(`instance limit: a worker needs one more slot than the ${MAX_APPS} running apps. Stop one first.`);
+    }
+    const child = spawn('/bin/sh', ['-lc', deploy.workerCmd], {
+      cwd: deploy.appDir,
+      env: { ...childBaseEnv(), ...env, NODE_ENV: 'production' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const rec = { child, port: null, projectId: project.id, restarts: 0, startedAt: Date.now(), stopping: false, worker: true };
+    this.running.set(key, rec);
+    const pipe = (stream, kind) => {
+      let rest = '';
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => {
+        rest += chunk;
+        const lines = rest.split('\n');
+        rest = lines.pop();
+        for (const line of lines) this.bus.append(deploy.id, `[worker] ${line.slice(0, 1800)}`, kind);
+      });
+      stream.on('end', () => { if (rest) this.bus.append(deploy.id, `[worker] ${rest.slice(0, 1800)}`, kind); });
+    };
+    pipe(child.stdout, 'out');
+    pipe(child.stderr, 'err');
+    child.on('exit', (code, signal) => {
+      this.running.delete(key);
+      this.bus.append(deploy.id, `[worker] exited (code ${code}, signal ${signal || 'none'})`, 'sys');
+      try { this.onExit && this.onExit(deploy.id); } catch { /* best effort */ }
+    });
+    this.bus.append(deploy.id, `[worker] started: ${deploy.workerCmd}`, 'sys');
+    return rec;
+  }
+
   async stop(deployId, reason) {
+    const worker = this.running.get(deployId + '#worker');
+    if (worker) {
+      this.running.delete(deployId + '#worker');
+      worker.stopping = true;
+      try { worker.child.kill('SIGTERM'); } catch { /* already gone */ }
+      setTimeout(() => { try { worker.child.kill('SIGKILL'); } catch { /* gone */ } }, 4000).unref?.();
+    }
     const rec = this.running.get(deployId);
     if (!rec) return;
     this.running.delete(deployId);
@@ -996,6 +1041,7 @@ class Engine {
 
       deploy.buildCmd = buildCmd;
       deploy.startCmd = startCmd;
+      deploy.workerCmd = project.workerCmd || '';
 
       const env = { ...project.env };
       if (pkg) {
@@ -1089,7 +1135,7 @@ class Engine {
         throw new Error(`output directory "${outDir}" does not exist after the build`);
       }
 
-      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.preDeployCmd) || fs.existsSync(path.join(dir, 'Procfile'));
+      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.preDeployCmd) || Boolean(project.workerCmd) || fs.existsSync(path.join(dir, 'Procfile'));
       const actor = String((opts && opts.actor) || '').toLowerCase();
       if (needsRuntime && !execAllowedFor(this.store, project.owner) && !execAllowedFor(this.store, actor)) {
         throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
@@ -1119,6 +1165,7 @@ class Engine {
         log(`$ ${startCmd}`, 'cmd');
         const rec = await this.runner.start(project, deploy, env);
         deploy.port = rec.port;
+        if (deploy.workerCmd) this.runner.startWorker(project, deploy, env);
       }
 
       // success
@@ -1544,6 +1591,7 @@ module.exports = function createPlatform(opts) {
       buildCmd: project.buildCmd || '',
       startCmd: project.startCmd || '',
       preDeployCmd: project.preDeployCmd || '',
+      workerCmd: project.workerCmd || '',
       hookUrl: project.hookSecret ? `/api/hooks/deploy/${project.id}/${project.hookSecret}` : '',
       outDir: project.outDir || '',
       autoRestart: project.autoRestart !== false,
@@ -2772,7 +2820,7 @@ module.exports = function createPlatform(opts) {
       if (sub === '/settings' && method === 'POST') {
         let body;
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
-        for (const field of ['branch', 'buildCmd', 'startCmd', 'preDeployCmd', 'outDir', 'name']) {
+        for (const field of ['branch', 'buildCmd', 'startCmd', 'preDeployCmd', 'workerCmd', 'outDir', 'name']) {
           if (typeof body[field] === 'string') project[field] = body[field].slice(0, 200);
         }
         if (body.kind === 'static' || body.kind === 'node' || body.kind === 'auto') project.kind = body.kind;
