@@ -1356,17 +1356,33 @@ module.exports = function createPlatform(opts) {
     res.end(JSON.stringify(body));
   }
 
-  function readBody(req) {
+  function readBody(req, limitBytes) {
+    const limit = Number(limitBytes) || 200 * 1024;
     return new Promise((resolve, reject) => {
       let size = 0;
       const chunks = [];
+      let over = false;
+      let rejected = false;
+      const fail = (err) => {
+        if (rejected) return;
+        rejected = true;
+        reject(err);
+      };
       req.on('data', (c) => {
         size += c.length;
-        if (size > 200 * 1024) { reject(new Error('body too large')); req.destroy(); return; }
+        if (size > limit) {
+          // Keep draining so the client can still read the 413 we send, but stop
+          // keeping the bytes. A body three times over the cap is cut off.
+          over = true;
+          chunks.length = 0;
+          if (size > limit * 3) { req.destroy(); fail(new Error('body too large')); }
+          return;
+        }
         chunks.push(c);
       });
       req.on('end', () => {
-        try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('bad json')); }
+        if (over) { fail(new Error('body too large')); return; }
+        try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { fail(new Error('bad json')); }
       });
       req.on('error', reject);
     });
@@ -1679,7 +1695,7 @@ module.exports = function createPlatform(opts) {
     }
     const kept = await putUploadObject(store, deployId, clean);
     const deploy = {
-      id: deployId, commit: null, message: message || ('uploaded ' + clean.length + ' files'),
+      id: deployId, commit: null, message: message || ('uploaded ' + clean.length + ' file' + (clean.length === 1 ? '' : 's')),
       status: 'live', reason: 'static upload', kind: 'static',
       startedAt: nowIso(), finishedAt: nowIso(), error: null,
       url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
@@ -2134,6 +2150,15 @@ module.exports = function createPlatform(opts) {
 
       if (area === 'upload' && method === 'POST') {
         if (project.kind !== 'upload') { json(res, 400, { error: 'this project does not take uploads' }); return true; }
+        // Answer a body that is obviously too big before reading it, so the client
+        // gets the message instead of a dropped connection.
+        const declared = Number(req.headers['content-length'] || 0);
+        const ctypeHint = String(req.headers['content-type'] || '');
+        const bodyCap = ctypeHint.indexOf('json') >= 0 ? UPLOAD_LIMITS.bytes * 2 : UPLOAD_LIMITS.zipBytes;
+        if (declared > bodyCap) {
+          json(res, 413, { error: ctypeHint.indexOf('json') >= 0 ? 'the upload is larger than 2 MB' : 'the archive is larger than 8 MB' });
+          return true;
+        }
         let entries = [];
         const ctype = String(req.headers['content-type'] || '');
         if (ctype.indexOf('application/zip') >= 0 || ctype.indexOf('application/octet-stream') >= 0) {
@@ -2142,14 +2167,16 @@ module.exports = function createPlatform(opts) {
           try { entries = unzipEntries(buf); } catch (err) { json(res, 400, { error: err.message }); return true; }
         } else {
           let body;
-          try { body = await readBody(req); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
+          // Base64 turns 2MB of files into about 2.8MB of JSON, so the body cap
+          // has to follow the upload limit instead of the default 200KB.
+          try { body = await readBody(req, UPLOAD_LIMITS.bytes * 2); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
           const files = Array.isArray(body.files) ? body.files : [];
           entries = files.map((f) => ({ path: f.path, content: Buffer.from(String(f.data || ''), 'base64') }));
         }
         if (!entries.length) { json(res, 400, { error: 'the upload had no files' }); return true; }
         if (entries.length > UPLOAD_LIMITS.files) { json(res, 400, { error: 'too many files, the limit is ' + UPLOAD_LIMITS.files }); return true; }
         try {
-          const out = await deployStaticEntries(project, entries, 'uploaded ' + entries.length + ' files');
+          const out = await deployStaticEntries(project, entries, null);
           json(res, 201, { deploy: out.deploy, url: out.deploy.url, files: out.files, bytes: out.bytes, stored: out.kept, storeError: globalThis.__uploadStoreError || null });
         } catch (err) {
           json(res, err.status || 400, { error: err.message });
@@ -2328,6 +2355,13 @@ module.exports = function createPlatform(opts) {
       if (sub === '/deploy' && method === 'POST') {
         let body = {};
         try { body = await readBody(req); } catch { /* empty body is fine */ }
+        // One build at a time per project: a double click, or the same button in a
+        // second tab, gets the build already running instead of queueing another.
+        const already = project.deploys.find((d) => ['queued', 'cloning', 'building', 'starting'].includes(d.status));
+        if (already) {
+          json(res, 200, { deployId: already.id, status: already.status, alreadyRunning: true });
+          return true;
+        }
         try { addEvent('deploy_start', project, body.reason || 'deploy pressed by hand'); } catch (e) { /* best effort */ }
         const deploy = engine.startAsync(project, { reason: body.reason || 'manual deploy' });
         json(res, 200, { deployId: deploy.id, status: deploy.status });
