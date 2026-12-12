@@ -874,11 +874,11 @@ function limitsCard() {
     '<span class="spacer" style="flex:1"></span><button class="btn ghost sm" data-act="usage-refresh">' + t('seRefresh') + '</button></div>' +
     '<div class="card-b">' +
       '<p class="note" style="margin-bottom:14px">' + t('seUsageSub') + '</p>' +
-      usageBar(projects, Math.max(projects, 20), t('seProjectsUsed'), String(projects)) +
       usageBar(apps, maxApps || 1, t('seAppsUsed'), apps + ' / ' + maxApps) +
       (mem.limit ? usageBar(Number(mem.used || 0), Number(mem.limit), t('seMemory'), mb(mem.used) + ' / ' + mb(mem.limit)) : '') +
       (disk.total ? usageBar(Number(disk.total) - Number(disk.free || 0), Number(disk.total), t('seDisk'), gb(disk.free) + ' ' + t('seFree') + ' ' + t('seOf') + ' ' + gb(disk.total)) : '') +
       '<div class="stats" style="margin:0">' +
+        stat(t('seProjectsUsed'), String(projects), '', true) +
         stat(t('seBuildsKept'), t('seBuildsKeptVal'), '', true) +
         stat(t('seStoreWhere'), String(store), '', true) +
       '</div>' +
