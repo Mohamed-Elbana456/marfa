@@ -1089,7 +1089,7 @@ class Engine {
         throw new Error(`output directory "${outDir}" does not exist after the build`);
       }
 
-      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || fs.existsSync(path.join(dir, 'Procfile'));
+      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.preDeployCmd) || fs.existsSync(path.join(dir, 'Procfile'));
       if (needsRuntime && !execAllowedFor(this.store, project.owner)) {
         throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
       }
@@ -1106,6 +1106,11 @@ class Engine {
       deploy.kind = isNode ? 'node' : 'static';
       deploy.outDir = isNode ? null : outDir;
       deploy.appDir = dir;
+
+      if (project.preDeployCmd) {
+        log('pre-deploy command', 'sys');
+        await this.exec(deploy, dir, project.preDeployCmd, env, BUILD_TIMEOUT_MS);
+      }
 
       if (isNode) {
         deploy.status = 'starting';
@@ -1537,6 +1542,8 @@ module.exports = function createPlatform(opts) {
       kind: project.kind || 'auto',
       buildCmd: project.buildCmd || '',
       startCmd: project.startCmd || '',
+      preDeployCmd: project.preDeployCmd || '',
+      hookUrl: project.hookSecret ? `/api/hooks/deploy/${project.id}/${project.hookSecret}` : '',
       outDir: project.outDir || '',
       autoRestart: project.autoRestart !== false,
       env: project.env || {},
@@ -2034,6 +2041,18 @@ module.exports = function createPlatform(opts) {
     // Key-value store for running apps: the same bearer token that deploys a
     // project can read and write its keys, so an app has somewhere to keep state
     // without a Redis server.
+    const hookCall = p.match(/^\/api\/hooks\/deploy\/(p_[a-f0-9]+)\/([a-f0-9]{16,})$/);
+    if (hookCall && (req.method || 'GET') === 'POST') {
+      const hookProject = engine.project(hookCall[1]);
+      if (!hookProject || !hookProject.hookSecret || hookProject.hookSecret !== hookCall[2]) {
+        json(res, 404, { error: 'no such hook' });
+        return true;
+      }
+      const deploy = engine.startAsync(hookProject, { reason: 'deploy hook' });
+      json(res, 202, { deployId: deploy.id, status: deploy.status, project: hookProject.slug });
+      return true;
+    }
+
     const kvMethod = req.method || 'GET';
     const kvApi = p.match(/^\/api\/kv\/(p_[a-f0-9]+)(?:\/([^/]+))?$/);
     if (kvApi) {
@@ -2109,6 +2128,27 @@ module.exports = function createPlatform(opts) {
     }
 
     if (p === '/api/platform/system' && method === 'GET') { json(res, 200, systemView()); return true; }
+
+    // A plain URL that triggers a deploy, for a webhook or a cron elsewhere.
+    const hookAdmin = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/hook$/);
+    if (hookAdmin) {
+      const project = engine.project(hookAdmin[1]);
+      if (!canSeeProject(project)) { denyProject(); return true; }
+      if (method === 'GET') {
+        json(res, 200, { hookUrl: project.hookSecret ? `/api/hooks/deploy/${project.id}/${project.hookSecret}` : '' });
+        return true;
+      }
+      if (method === 'POST') {
+        let body = {};
+        try { body = await readBody(req); } catch (err) { body = {}; }
+        if (!project.hookSecret || body.regenerate) project.hookSecret = crypto.randomBytes(18).toString('hex');
+        store.save();
+        json(res, 200, { hookUrl: `/api/hooks/deploy/${project.id}/${project.hookSecret}` });
+        return true;
+      }
+      json(res, 405, { error: 'method_not_allowed' });
+      return true;
+    }
 
     // Who besides the owner may deploy something that runs code.
     if (p === '/api/allow-exec') {
@@ -2731,7 +2771,7 @@ module.exports = function createPlatform(opts) {
       if (sub === '/settings' && method === 'POST') {
         let body;
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
-        for (const field of ['branch', 'buildCmd', 'startCmd', 'outDir', 'name']) {
+        for (const field of ['branch', 'buildCmd', 'startCmd', 'preDeployCmd', 'outDir', 'name']) {
           if (typeof body[field] === 'string') project[field] = body[field].slice(0, 200);
         }
         if (body.kind === 'static' || body.kind === 'node' || body.kind === 'auto') project.kind = body.kind;
