@@ -366,7 +366,9 @@ var SERVER_ERRORS_AR = [
   ['no such project', 'المشروع ده مش موجود.'],
   ['no such deploy', 'عملية النشر دي مش موجودة.'],
   ['this project does not take uploads', 'المشروع ده مش بياخد رفع ملفات.'],
+  ['the upload is larger than 10 MB', 'الملفات أكبر من 10 ميجا.'],
   ['the upload is larger than 2 MB', 'الملفات أكبر من 2 ميجا.'],
+  ['the archive is larger than 12 MB', 'ملف الـ zip أكبر من 12 ميجا.'],
   ['the archive is larger than 8 MB', 'ملف الـ zip أكبر من 8 ميجا.'],
   ['the site needs an index.html at the top level', 'الموقع محتاج ملف index.html في أول المجلد.'],
   ['That is a folder link.', 'ده لينك فولدر. نزّل الفولدر zip وشاركه، وبعدها الصق لينكه.'],
@@ -1727,7 +1729,7 @@ function uploadModal() {
   var body = '' +
     '<div class="field"><label for="u-name">' + t('upName') + '</label>' +
       '<input id="u-name" type="text" placeholder="my-site" autocomplete="off" spellcheck="false"></div>' +
-    '<p class="note">' + t('upLimits', { f: 60, b: '2 MB', zl: '8 MB' }) + '</p>' +
+    '<p class="note">' + t('upLimits', { f: 60, b: '10 MB', zl: '12 MB' }) + '</p>' +
     '<div class="msg" id="u-msg"></div>';
   openModal(t('upNew'), body,
     '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>' +
@@ -1765,7 +1767,7 @@ function uploadSettings(id) {
   var url = absolute(p.url);
   var history = (p.deploys || []).filter(function (d) { return d.status === 'live' || d.status === 'superseded'; }).slice(0, 8);
   var html = '' +
-    '<p class="note" style="margin-bottom:12px">' + t('upLimits', { f: 60, b: (p.runFile || p.startCmd) ? '8 MB' : '2 MB', zl: '8 MB' }) + '</p>' +
+    '<p class="note" style="margin-bottom:12px">' + t('upLimits', { f: 60, b: (p.runFile || p.startCmd) ? '8 MB' : '10 MB', zl: '12 MB' }) + '</p>' +
     '<div class="card" style="padding:14px;margin-bottom:14px">' +
       '<label for="up-run">' + t('runFile') + '</label>' +
       '<div class="hint" style="margin:4px 0 8px">' + t('runFileHint') + '</div>' +
