@@ -35,6 +35,15 @@ const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 
 // Key-value store: small on purpose, it lives inside the same stored document.
 const KV_LIMITS = { keys: 100, valueChars: 4096 };
 
+// A project runs as a child process of MARFA, so it must never inherit MARFA's
+// own environment: Supabase keys, OAuth secrets and tokens live there.
+const CHILD_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'SHELL', 'USER', 'LOGNAME'];
+function childBaseEnv() {
+  const out = {};
+  for (const k of CHILD_ENV_KEYS) if (process.env[k] !== undefined) out[k] = process.env[k];
+  return out;
+}
+
 // Minimal zip reader: central directory, stored and deflated entries. Enough
 // for a site archive, no dependency and no disk write until it validates.
 function unzipEntries(buf) {
@@ -658,7 +667,7 @@ class Runner {
     const port = await this.freePort();
     const appDir = deploy.appDir;
     const cmd = deploy.startCmd || 'npm start';
-    const childEnv = { ...process.env, ...env, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' };
+    const childEnv = { ...childBaseEnv(), ...env, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' };
     delete childEnv.MARFA_ADMIN;
     const child = spawn('/bin/sh', ['-lc', cmd], {
       cwd: appDir,
@@ -1069,6 +1078,11 @@ class Engine {
         throw new Error(`output directory "${outDir}" does not exist after the build`);
       }
 
+      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || fs.existsSync(path.join(dir, 'Procfile'));
+      if (needsRuntime && !execAllowed(project.owner)) {
+        throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
+      }
+
       const isNode = Boolean(startCmd) && (project.kind !== 'static');
       const staticReady = outDir !== null && fs.existsSync(path.join(dir, outDir, 'index.html'));
 
@@ -1137,7 +1151,7 @@ class Engine {
       this.log(deploy.id, `$ ${cmd}`, 'cmd');
       const child = spawn('/bin/sh', ['-lc', cmd], {
         cwd,
-        env: { ...process.env, ...env, CI: '1', NODE_ENV: 'development', npm_config_fund: 'false', npm_config_audit: 'false' },
+        env: { ...childBaseEnv(), ...env, CI: '1', NODE_ENV: 'development', npm_config_fund: 'false', npm_config_audit: 'false' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const timer = setTimeout(() => {
@@ -1624,6 +1638,17 @@ module.exports = function createPlatform(opts) {
     return moved;
   }
 
+  // A project that runs a process or a build shares this machine with MARFA and
+  // every other project. Until there is real isolation, only the owner and the
+  // accounts the owner names may do that. Everyone else gets static sites.
+  function execAllowed(email) {
+    ensureShape();
+    const who = String(email || '').toLowerCase();
+    if (!who) return false;
+    if (who === OWNER_EMAIL) return true;
+    return (store.data.allowExec || []).map((e) => String(e).toLowerCase()).includes(who);
+  }
+
   function ensureShape() {
     store.data.events = store.data.events || [];
     store.data.feedback = store.data.feedback || [];
@@ -1631,6 +1656,7 @@ module.exports = function createPlatform(opts) {
     store.data.metrics = store.data.metrics || {};
     store.data.projects = store.data.projects || [];
     store.data.kv = store.data.kv || {};
+    store.data.allowExec = store.data.allowExec || [];
     // Projects made before ownership existed belong to the platform account.
     let claimed = false;
     for (const p of store.data.projects) {
@@ -2084,6 +2110,27 @@ module.exports = function createPlatform(opts) {
 
     if (p === '/api/platform/system' && method === 'GET') { json(res, 200, systemView()); return true; }
 
+    // Who besides the owner may deploy something that runs code.
+    if (p === '/api/allow-exec') {
+      if (!isOwnerAccount) { json(res, 403, { error: 'owner only' }); return true; }
+      ensureShape();
+      if (method === 'GET') { json(res, 200, { owner: OWNER_EMAIL, allowed: store.data.allowExec }); return true; }
+      if (method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { json(res, 400, { error: 'that is not an email' }); return true; }
+        if (email === OWNER_EMAIL) { json(res, 400, { error: 'the owner is always allowed' }); return true; }
+        const list = (store.data.allowExec || []).filter((e) => e !== email);
+        if (body.allowed !== false) list.push(email);
+        store.data.allowExec = list;
+        store.save();
+        json(res, 200, { allowed: store.data.allowExec });
+        return true;
+      }
+      json(res, 405, { error: 'method_not_allowed' }); return true;
+    }
+
     if (p === '/api/events' && method === 'GET') {
       ensureShape();
       const byId = new Map(store.data.projects.map((x) => [x.id, x]));
@@ -2355,6 +2402,10 @@ module.exports = function createPlatform(opts) {
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
 
       // A database or a scheduled job is a project with no repo and no deploy.
+      if (body.kind === 'cron' && !execAllowed(session.email)) {
+        json(res, 403, { error: 'الحساب ده مسموح له ينشر مواقع ثابتة بس. المهمة المجدولة بتشغّل أوامر على السيرفر، فهي للمالك بس دلوقتي.' });
+        return true;
+      }
       if (body.kind === 'database' || body.kind === 'cron' || body.kind === 'upload') {
         const wanted = String(body.name || '').trim() || (body.kind === 'database' ? 'database' : body.kind === 'upload' ? 'site' : 'job');
         let slug = slugify(wanted);
@@ -2374,6 +2425,10 @@ module.exports = function createPlatform(opts) {
           const schedule = String(body.schedule || '').trim();
           if (!command) { json(res, 400, { error: 'A job needs a command to run' }); return true; }
           if (!validSchedule(schedule)) { json(res, 400, { error: 'Schedule must be five fields, like */15 * * * *' }); return true; }
+        if (!execAllowed(session.email)) {
+          json(res, 403, { error: 'الحساب ده مسموح له ينشر مواقع ثابتة بس. المهام المجدولة بتشغّل أوامر على نفس السيرفر، فهي للمالك بس دلوقتي.' });
+          return true;
+        }
           project.crons = [{
             id: rid('c'), name: cleanName(body.cronName || wanted, CRON_LIMITS.nameChars) || 'job',
             schedule, command, enabled: true, createdAt: nowIso(), runs: [],
