@@ -34,6 +34,8 @@ const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, ru
 const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024 };
 // Key-value store: small on purpose, it lives inside the same stored document.
 const KV_LIMITS = { keys: 100, valueChars: 4096 };
+// Preview projects: one per pull request, capped so the store cannot grow forever.
+const MAX_PREVIEWS = Number(process.env.MARFA_MAX_PREVIEWS || 5);
 
 // A project runs as a child process of MARFA, so it must never inherit MARFA's
 // own environment: Supabase keys, OAuth secrets and tokens live there.
@@ -1593,6 +1595,8 @@ module.exports = function createPlatform(opts) {
       preDeployCmd: project.preDeployCmd || '',
       workerCmd: project.workerCmd || '',
       hookUrl: project.hookSecret ? `/api/hooks/deploy/${project.id}/${project.hookSecret}` : '',
+      previews: (project.previews || []).map((x) => ({ number: x.number, projectId: x.projectId, branch: x.branch })),
+      previewOf: project.previewOf || '',
       outDir: project.outDir || '',
       autoRestart: project.autoRestart !== false,
       env: project.env || {},
@@ -1703,6 +1707,56 @@ module.exports = function createPlatform(opts) {
     }
     if (moved) store.save();
     return moved;
+  }
+
+  // One preview project per pull request, created from the parent project's repo
+  // and branch, capped per account so the store cannot grow without bound.
+  async function ensurePreview(parent, number, headBranch, meta) {
+    parent.previews = parent.previews || [];
+    const existing = parent.previews.find((x) => x.number === number);
+    if (existing) {
+      const project = engine.project(existing.projectId);
+      if (project) {
+        project.branch = headBranch;
+        store.save();
+        const deploy = engine.startAsync(project, { reason: `preview update for PR #${number}`, actor: parent.owner || '' });
+        return { project, deployId: deploy.id };
+      }
+    }
+    const ownerCount = store.data.projects.filter((x) => String(x.owner || '').toLowerCase() === String(parent.owner || '').toLowerCase() && x.previewOf).length;
+    if (ownerCount >= MAX_PREVIEWS) {
+      return { error: `عندك ${MAX_PREVIEWS} نسخ معاينة شغالة بالفعل. اقفل واحدة منهم الأول أو احذفها من إعدادات المشروع.`, status: 400 };
+    }
+    let slug = slugify(`${parent.slug}-pr${number}`);
+    if (!slug) slug = `preview-pr${number}`;
+    if (store.data.projects.some((x) => x.slug === slug)) slug = `${slug}-${crypto.randomBytes(2).toString('hex')}`;
+    const project = {
+      id: rid('p'), slug, name: `${parent.name} PR #${number}`.slice(0, 60),
+      repo: parent.repo, branch: headBranch, kind: parent.kind || 'auto',
+      buildCmd: parent.buildCmd || '', startCmd: parent.startCmd || '',
+      preDeployCmd: parent.preDeployCmd || '', workerCmd: parent.workerCmd || '',
+      outDir: parent.outDir || '', autoRestart: true, env: { ...(parent.env || {}) },
+      owner: parent.owner || '', createdAt: nowIso(), activeDeployId: null, deploys: [],
+      previewOf: parent.id, previewNumber: number, previewTitle: (meta && meta.title) || '',
+    };
+    store.data.projects.unshift(project);
+    parent.previews.push({ number, projectId: project.id, branch: headBranch, createdAt: nowIso() });
+    store.save();
+    try { addEvent('preview_created', project, `preview for PR #${number}`); } catch (e) { /* best effort */ }
+    const deploy = engine.startAsync(project, { reason: `preview for PR #${number}`, actor: parent.owner || '' });
+    return { project, deployId: deploy.id };
+  }
+
+  async function deletePreview(parent, entry) {
+    const project = engine.project(entry.projectId);
+    parent.previews = (parent.previews || []).filter((x) => x.number !== entry.number);
+    if (project) {
+      for (const d of project.deploys || []) { try { await runner.stop(d.id, 'preview closed'); } catch (e) { /* gone */ } }
+      store.data.projects = store.data.projects.filter((x) => x.id !== project.id);
+      try { addEvent('preview_deleted', project, `preview for PR #${entry.number} removed`); } catch (e) { /* best effort */ }
+    }
+    store.save();
+    return true;
   }
 
   function ensureShape() {
@@ -2090,6 +2144,39 @@ module.exports = function createPlatform(opts) {
     // Key-value store for running apps: the same bearer token that deploys a
     // project can read and write its keys, so an app has somewhere to keep state
     // without a Redis server.
+    // GitHub pull-request webhook: opened and synchronize create or refresh a
+    // preview project, closed and merged delete it.
+    const ghHook = p.match(/^\/api\/hooks\/github\/(p_[a-f0-9]+)\/([a-f0-9]{16,})$/);
+    if (ghHook && (req.method || 'GET') === 'POST') {
+      const parent = engine.project(ghHook[1]);
+      if (!parent || !parent.hookSecret || parent.hookSecret !== ghHook[2]) {
+        json(res, 404, { error: 'no such hook' });
+        return true;
+      }
+      let body = {};
+      try { body = await readBody(req); } catch (err) { body = {}; }
+      const pr = body.pull_request || {};
+      const action = String(body.action || '');
+      const number = Number(pr.number || 0);
+      if (!number) { json(res, 400, { error: 'no pull request in this event' }); return true; }
+      const found = (parent.previews || []).find((x) => x.number === number);
+      if (action === 'closed') {
+        if (found) { await deletePreview(parent, found); }
+        json(res, 200, { removed: Boolean(found), number });
+        return true;
+      }
+      if (action === 'opened' || action === 'reopened' || action === 'synchronize') {
+        const head = String((pr.head && pr.head.ref) || '');
+        if (!head) { json(res, 400, { error: 'no branch in this event' }); return true; }
+        const made = await ensurePreview(parent, number, head, { title: pr.title || '' });
+        if (made.error) { json(res, made.status || 400, { error: made.error }); return true; }
+        json(res, 202, { preview: projectView(made.project), deployId: made.deployId });
+        return true;
+      }
+      json(res, 200, { ignored: action });
+      return true;
+    }
+
     const hookCall = p.match(/^\/api\/hooks\/deploy\/(p_[a-f0-9]+)\/([a-f0-9]{16,})$/);
     if (hookCall && (req.method || 'GET') === 'POST') {
       const hookProject = engine.project(hookCall[1]);
@@ -2177,6 +2264,47 @@ module.exports = function createPlatform(opts) {
     }
 
     if (p === '/api/platform/system' && method === 'GET') { json(res, 200, systemView()); return true; }
+
+    // Preview projects for one parent project: list, create, delete.
+    const previewRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/previews(?:\/(\d+))?$/);
+    if (previewRoute) {
+      const parent = engine.project(previewRoute[1]);
+      if (!canSeeProject(parent)) { denyProject(); return true; }
+      parent.previews = parent.previews || [];
+      const number = previewRoute[2] ? Number(previewRoute[2]) : 0;
+      if (!number && method === 'GET') {
+        json(res, 200, {
+          limit: MAX_PREVIEWS,
+          previews: parent.previews.map((x) => {
+            const pj = engine.project(x.projectId);
+            return { number: x.number, branch: x.branch, projectId: x.projectId, url: pj ? `/p/${pj.slug}/` : null, createdAt: x.createdAt };
+          }),
+        });
+        return true;
+      }
+      if (!number && method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const prNumber = Number(body.number || 0);
+        const branch = String(body.branch || '').trim();
+        if (!prNumber) { json(res, 400, { error: 'give the pull request number' }); return true; }
+        if (!branch) { json(res, 400, { error: 'give the branch to deploy' }); return true; }
+        if (!parent.repo) { json(res, 400, { error: 'a preview needs a project connected to a repo' }); return true; }
+        const made = await ensurePreview(parent, prNumber, branch, { title: body.title || '' });
+        if (made.error) { json(res, made.status || 400, { error: made.error }); return true; }
+        json(res, 202, { preview: projectView(made.project), deployId: made.deployId });
+        return true;
+      }
+      if (number && method === 'DELETE') {
+        const entry = parent.previews.find((x) => x.number === number);
+        if (!entry) { json(res, 404, { error: 'no such preview' }); return true; }
+        await deletePreview(parent, entry);
+        json(res, 200, { deleted: true, number });
+        return true;
+      }
+      json(res, 405, { error: 'method_not_allowed' });
+      return true;
+    }
 
     // A plain URL that triggers a deploy, for a webhook or a cron elsewhere.
     const hookAdmin = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/hook$/);
