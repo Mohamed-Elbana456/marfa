@@ -1765,7 +1765,17 @@ function uploadSettings(id) {
   var url = absolute(p.url);
   var history = (p.deploys || []).filter(function (d) { return d.status === 'live' || d.status === 'superseded'; }).slice(0, 8);
   var html = '' +
-    '<p class="note" style="margin-bottom:12px">' + t('upLimits', { f: 60, b: '2 MB', zl: '8 MB' }) + '</p>' +
+    '<p class="note" style="margin-bottom:12px">' + t('upLimits', { f: 60, b: (p.runFile || p.startCmd) ? '8 MB' : '2 MB', zl: '8 MB' }) + '</p>' +
+    '<div class="card" style="padding:14px;margin-bottom:14px">' +
+      '<label for="up-run">' + t('runFile') + '</label>' +
+      '<div class="hint" style="margin:4px 0 8px">' + t('runFileHint') + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<input id="up-run" class="mono-input" type="text" value="' + esc(p.runFile || '') + '" placeholder="app" style="flex:1;min-width:180px">' +
+        '<input id="up-start2" class="mono-input" type="text" value="' + esc(p.startCmd || '') + '" placeholder="python3 server.py" style="flex:1;min-width:180px">' +
+        '<button class="btn ghost sm" id="up-run-save">' + t('save') + '</button>' +
+      '</div>' +
+      '<div class="msg" id="up-run-msg"></div>' +
+    '</div>' +
     '<div id="up-zone" class="card" style="padding:26px;text-align:center;border-style:dashed;margin-bottom:14px">' +
       '<p class="note" id="up-hint">' + t('upDrop') + '</p>' +
       '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px">' +
@@ -1801,6 +1811,15 @@ function uploadSettings(id) {
       }).join('') : '<div class="empty-inline">' + t('upEmpty') + '</div>') +
     '</div></div>';
   openDrawer(p.name + ' · ' + t('upKind'), html);
+
+  if (el('up-run-save')) {
+    el('up-run-save').addEventListener('click', function () {
+      var msg = el('up-run-msg');
+      api('/api/projects/' + id + '/settings', { method: 'POST', body: { runFile: el('up-run').value.trim(), startCmd: el('up-start2').value.trim() } })
+        .then(function () { msg.className = 'msg ok'; msg.textContent = t('saved'); return load().then(function () { uploadSettings(id); }); })
+        .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
+    });
+  }
 
   if (el('up-drive-go')) {
     el('up-drive-go').addEventListener('click', function () {
