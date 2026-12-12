@@ -31,7 +31,9 @@ const PORT_SPAN = 40;
 const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
-const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024, appBytes: 8 * 1024 * 1024 };
+// Static uploads are 10 MB per project: only the owner can upload, and a
+// project that needs more than a small site is an app, which has its own cap.
+const UPLOAD_LIMITS = { files: 60, bytes: 10 * 1024 * 1024, zipBytes: 12 * 1024 * 1024, appBytes: 8 * 1024 * 1024 };
 // A static site is a few small files. An uploaded app brings a whole tree: a
 // server script, its assets and whatever data it ships with. Static uploads
 // keep the small cap so the store cannot grow quietly; apps get the archive
