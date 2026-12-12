@@ -1391,7 +1391,13 @@ function confirmDelete(id) {
   el('del-yes').addEventListener('click', function () {
     el('del-yes').disabled = true;
     api('/api/projects/' + id, { method: 'DELETE' })
-      .then(function () { closeModal(); toast(t('deleted')); return load(); })
+      .then(function () {
+        closeModal();
+        // The drawer behind the dialog is showing the project that just went away.
+        if (typeof closeDrawer === 'function') closeDrawer();
+        toast(t('deleted'));
+        return load();
+      })
       .catch(function (e) { el('del-yes').disabled = false; toast((e && e.message) || t('err')); });
   });
 }
