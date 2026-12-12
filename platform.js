@@ -341,6 +341,20 @@ async function ghCommit(owner, repo, ref, token) {
 // Which package manager a repo asks for. A lockfile is the strongest signal; the
 // packageManager field counts too, because build tools read it and call that
 // manager themselves (turbo runs `pnpm run ...` even under npm).
+// bun ships on the image outside the default PATH, and HOME is not always
+// /home/render for the server process, so look in the known places.
+function bunBinDir() {
+  const cands = [
+    path.join(process.env.HOME || '/root', '.bun', 'bin'),
+    '/home/render/.bun/bin',
+    '/usr/local/bin',
+  ];
+  for (const c of cands) {
+    try { if (fs.existsSync(path.join(c, 'bun'))) return c; } catch { /* keep looking */ }
+  }
+  return '';
+}
+
 function detectPackageManager(dir, pkg) {
   const declared = pkg && typeof pkg.packageManager === 'string'
     ? String(pkg.packageManager).split('@')[0].trim().toLowerCase() : '';
@@ -972,8 +986,8 @@ class Engine {
       const env = { ...project.env };
       // bun is installed on this image but its directory is not on PATH, and a
       // repo whose start script calls bun dies with exit 127 without it.
-      const bunBin = path.join(process.env.HOME || '/home/render', '.bun', 'bin');
-      if (fs.existsSync(bunBin)) {
+      const bunBin = bunBinDir();
+      if (bunBin) {
         env.PATH = `${bunBin}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
       }
       if (pkg) {
@@ -998,10 +1012,17 @@ class Engine {
         try {
           await this.exec(deploy, dir, install, env, BUILD_TIMEOUT_MS);
         } catch (installErr) {
-          if (!/exited with code 127/.test(String(installErr && installErr.message))) throw installErr;
-          this.log(deploy.id, 'install failed on a lifecycle script (exit 127); reinstalling clean without scripts', 'sys');
-          fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
-          await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
+          if (packageManager === 'bun' && /exited with code 127/.test(String(installErr && installErr.message))) {
+            this.log(deploy.id, 'bun is not runnable here; installing with npm instead', 'sys');
+            await this.exec(deploy, dir, lock ? 'npm ci --no-audit --no-fund --include=dev' : 'npm install --no-audit --no-fund --include=dev', env, BUILD_TIMEOUT_MS);
+            installErr = null;
+          }
+          if (installErr) {
+            if (!/exited with code 127/.test(String(installErr && installErr.message))) throw installErr;
+            this.log(deploy.id, 'install failed on a lifecycle script (exit 127); reinstalling clean without scripts', 'sys');
+            fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
+            await this.exec(deploy, dir, install + ' --ignore-scripts', env, BUILD_TIMEOUT_MS);
+          }
         }
         if (hasBuild) {
           // A custom build command that starts with an install is already covered
