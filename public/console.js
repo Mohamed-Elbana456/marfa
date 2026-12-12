@@ -78,6 +78,8 @@ var STR = {
   ghPrivate: ['خاص', 'private'],
   ghPublic: ['عام', 'public'],
   ghBranches: ['الفروع', 'Branches'],
+  ghDisconnect: ['افصل الحساب', 'Disconnect'],
+  ghDisconnected: ['فصلنا حساب GitHub عن الحساب ده.', 'GitHub is disconnected from this account.'],
   ghConnectedAs: ['متوصل بـ', 'Connected as'],
   ghSearch: ['ابحث في ريبوهاتك', 'Search your repos'],
   ghNoRepos: ['مفيش ريبوهات بالاسم ده.', 'No repos match that.'],
@@ -1218,10 +1220,23 @@ function githubModal() {
     var box = el('g-connect');
     if (!box) return;
     if (s && s.connected) {
-      box.innerHTML = '<span class="tag">' + esc(s.login || 'GitHub') + '</span> ' + t('ghConnectedAs') + ' GitHub';
+      box.innerHTML = '<span class="tag">' + esc(s.login || 'GitHub') + '</span> ' + t('ghConnectedAs') + ' GitHub ' +
+        '<button class="btn ghost sm" id="g-disconnect" style="margin-inline-start:8px">' + t('ghDisconnect') + '</button>';
       el('g-repos-wrap').hidden = false;
       loadGithubRepos('');
       el('g-search').addEventListener('input', function (e) { loadGithubRepos(e.target.value.trim()); });
+      el('g-disconnect').addEventListener('click', function () {
+        var btn = el('g-disconnect');
+        btn.disabled = true;
+        api('/api/github/disconnect', { method: 'POST', body: {} }).then(function () {
+          toast(t('ghDisconnected'));
+          closeModal();
+          githubModal();
+        }).catch(function (err) {
+          btn.disabled = false;
+          toast((err && err.message) || t('err'));
+        });
+      });
     } else if (s && s.oauthConfigured) {
       box.innerHTML = '<a class="btn primary sm" href="/auth/github/connect">' + t('ghConnectGo') + '</a>';
     }
