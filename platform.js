@@ -1929,7 +1929,7 @@ module.exports = function createPlatform(opts) {
 
   // The static upload path, shared by the drop zone and the Drive import so
   // both produce exactly the same deploy record.
-  async function deployStaticEntries(project, entries, message) {
+  async function deployStaticEntries(project, entries, message, actor) {
     let total = 0;
     const clean = [];
     for (const entry of entries) {
@@ -1954,9 +1954,17 @@ module.exports = function createPlatform(opts) {
       const head = clean[0].path.split('/')[0];
       for (const file of clean) file.path = file.path.slice(head.length + 1);
     }
-    if (!clean.some((f) => /^index\.html?$/i.test(f.path))) {
+    // An upload with a start command is an app, not a static site: it brings its
+    // own entry point and serves its own index.html.
+    const runs = Boolean(project.startCmd);
+    if (!runs && !clean.some((f) => /^index\.html?$/i.test(f.path))) {
       const err = new Error('the site needs an index.html at the top level');
       err.status = 400;
+      throw err;
+    }
+    if (runs && !execAllowedFor(store, project.owner) && !execAllowedFor(store, actor)) {
+      const err = new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي.');
+      err.status = 403;
       throw err;
     }
     const deployId = rid('d');
@@ -1971,10 +1979,42 @@ module.exports = function createPlatform(opts) {
     const kept = await putUploadObject(store, deployId, clean);
     const deploy = {
       id: deployId, commit: null, message: message || ('uploaded ' + clean.length + ' file' + (clean.length === 1 ? '' : 's')),
-      status: 'live', reason: 'static upload', kind: 'static',
+      status: 'live', reason: runs ? 'uploaded app' : 'static upload', kind: runs ? 'node' : 'static',
       startedAt: nowIso(), finishedAt: nowIso(), error: null,
       url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
+      startCmd: runs ? project.startCmd : '', appDir: runs ? dir : '',
     };
+    if (runs) {
+      deploy.status = 'starting';
+      project.deploys.unshift(deploy);
+      project.activeDeployId = deploy.id;
+      store.save();
+      try {
+        const rec = await runner.start(project, deploy, { ...(project.env || {}) });
+        deploy.port = rec.port;
+        deploy.status = 'live';
+        deploy.finishedAt = nowIso();
+        bus.append(deploy.id, `app listening on 127.0.0.1:${rec.port}`, 'sys');
+        bus.append(deploy.id, `live at ${deploy.url}`, 'sys');
+        for (const other of project.deploys) {
+          if (other.id !== deploy.id && other.status === 'live' && other.kind === 'node') {
+            other.status = 'superseded';
+            try { await runner.stop(other.id, 'superseded by a newer deploy'); } catch (e) { /* gone */ }
+          }
+        }
+        store.save();
+        try { addEvent('deploy_ok', project, 'uploaded app and went live'); } catch (e) { /* best effort */ }
+        return { deploy, files: clean.length, bytes: total, kept };
+      } catch (err) {
+        deploy.status = 'failed';
+        deploy.error = String(err.message || err).slice(0, 400);
+        deploy.finishedAt = nowIso();
+        store.save();
+        bus.append(deploy.id, `start failed: ${deploy.error}`, 'err');
+        try { deploy.logTail = bus.history(deploy.id).slice(-150).map((l) => `${l.t} ${l.line}`); } catch (e) { /* best effort */ }
+        return { deploy, files: clean.length, bytes: total, kept };
+      }
+    }
     for (const other of project.deploys) {
       if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
     }
@@ -2606,7 +2646,7 @@ module.exports = function createPlatform(opts) {
         return true;
       }
       try {
-        const out = await deployStaticEntries(project, entries, 'imported from Google Drive');
+        const out = await deployStaticEntries(project, entries, 'imported from Google Drive', session.email || '');
         json(res, 201, { deploy: out.deploy, url: out.deploy.url, files: out.files, bytes: out.bytes, stored: out.kept });
       } catch (err) {
         json(res, err.status || 400, { error: err.message });
@@ -2727,7 +2767,7 @@ module.exports = function createPlatform(opts) {
         if (!entries.length) { json(res, 400, { error: 'the upload had no files' }); return true; }
         if (entries.length > UPLOAD_LIMITS.files) { json(res, 400, { error: 'too many files, the limit is ' + UPLOAD_LIMITS.files }); return true; }
         try {
-          const out = await deployStaticEntries(project, entries, null);
+          const out = await deployStaticEntries(project, entries, null, session.email || '');
           json(res, 201, { deploy: out.deploy, url: out.deploy.url, files: out.files, bytes: out.bytes, stored: out.kept, storeError: globalThis.__uploadStoreError || null });
         } catch (err) {
           json(res, err.status || 400, { error: err.message });
