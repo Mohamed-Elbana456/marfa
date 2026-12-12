@@ -58,6 +58,13 @@ var STR = {
   tokenNone: ['مفيش مفاتيح.', 'No tokens.'],
   tokenHint: ['الاستخدام: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy', 'Use: curl -X POST -H "Authorization: Bearer <key>" https://{h}/api/hooks/deploy'],
   newProject: ['مشروع جديد', 'New Project'],
+  tmplTitle: ['أو ابدأ من قالب', 'Or start from a template'],
+  tmplSub: ['قالب حقيقي من GitHub، بيتفتح كريبو كامل وتقدر تعدّل فيه.', 'A real GitHub template: it deploys as a full project you can edit.'],
+  tmplStatic: ['موقع HTML', 'HTML site'],
+  tmplVite: ['React + Vite', 'React + Vite'],
+  tmplNode: ['Node / Express', 'Node / Express'],
+  tmplPython: ['Python / Flask', 'Python / Flask'],
+  tmplDeploy: ['انشر', 'Deploy'],
   ghTitle: ['من GitHub', 'From GitHub'],
   ghDesc: ['اختار ريبو وفرع، وانشر.', 'Pick a repo and a branch, then deploy.'],
   ghConnectTitle: ['١. حساب GitHub', '1. GitHub account'],
@@ -1020,6 +1027,13 @@ function toast(msg) {
 
 /* ---------- create ---------- */
 
+var TEMPLATES = [
+  { label: 'tmplStatic', repo: 'mdn/beginner-html-site', branch: 'main', kind: 'static', name: 'html-site' },
+  { label: 'tmplVite', repo: 'stevensblueprint/vite-react-template', branch: 'main', kind: 'auto', name: 'vite-app' },
+  { label: 'tmplNode', repo: 'render-examples/express-hello-world', branch: 'main', kind: 'auto', name: 'express-app' },
+  { label: 'tmplPython', repo: 'render-examples/flask-hello-world', branch: 'main', kind: 'auto', name: 'flask-app' }
+];
+
 function typeChooser() {
   var html = '<p class="note" style="margin-bottom:14px">' + t('chooseTypeSub') + '</p>' +
     '<div class="newcards" style="grid-template-columns:1fr 1fr;margin-top:0">' +
@@ -1029,7 +1043,14 @@ function typeChooser() {
       newCard('database', 'db', 'dbDesc', '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>') +
       newCard('cron', 'cron', 'cronDesc', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>') +
       newCard('upload', 'upNew', 'upDesc', '<path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>') +
-    '</div>';
+    '</div>' +
+    '<div style="margin-top:18px"><h3 style="font-size:13px;margin-bottom:4px">' + t('tmplTitle') + '</h3>' +
+    '<p class="note" style="margin-bottom:10px">' + t('tmplSub') + '</p>' +
+    '<div class="rows">' + TEMPLATES.map(function (tp) {
+      return '<div class="row"><span class="grow"><span class="t">' + esc(t(tp.label)) + '</span>' +
+        '<span class="s ltr"> ' + esc(tp.repo) + '</span></span>' +
+        '<button class="btn ghost sm" data-act="tmpl" data-repo="' + esc(tp.repo) + '" data-branch="' + esc(tp.branch) + '" data-kind="' + esc(tp.kind) + '" data-name="' + esc(tp.name) + '">' + t('tmplDeploy') + '</button></div>';
+    }).join('') + '</div></div>';
   openModal(t('chooseType'), html,
     '<button class="btn ghost" data-act="close-modal">' + t('cancel') + '</button>');
 }
@@ -1927,6 +1948,29 @@ document.addEventListener('click', function (e) {
     var act = target.getAttribute('data-act');
     if (act === 'new') { closeAllMenus(); typeChooser(); return; }
     if (act === 'new-web') { closeAllMenus(); createModal('web'); return; }
+    if (act === 'tmpl') {
+      var btn = target;
+      var repo = btn.getAttribute('data-repo');
+      var branch = btn.getAttribute('data-branch') || 'main';
+      var kind = btn.getAttribute('data-kind') || 'auto';
+      var nm = btn.getAttribute('data-name') || '';
+      btn.disabled = true;
+      btn.textContent = t('creating');
+      api('/api/projects', { method: 'POST', body: { repo: 'https://github.com/' + repo, branch: branch, kind: kind, name: nm } })
+        .then(function (res) {
+          closeModal();
+          toast(t('createOk'));
+          return load().then(function () {
+            if (res && res.deployId) openLogs(res.deployId, res.project && res.project.id);
+          });
+        })
+        .catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = t('tmplDeploy');
+          toast((err && err.message) || t('err'));
+        });
+      return;
+    }
     if (act === 'usage-refresh') {
       load().then(function () { render(); toast(t('loading') === '' ? '' : t('seRefresh')); }).catch(function () {});
       return;
