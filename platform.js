@@ -82,6 +82,7 @@ function safeRelative(input) {
 }
 
 const EVENT_LIMIT = 200;
+const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // Every project belongs to the account that created it. This one account keeps
 // the platform view: it sees every project and can act on all of them.
@@ -349,11 +350,37 @@ function detectPackageManager(dir, pkg) {
   return 'npm';
 }
 
+// A Procfile is the one place a repo states how it wants to be run, so it wins
+// over anything guessed from file names. Heroku-style "web: python3 server.py".
+function procfileStartCmd(dir) {
+  const p = path.join(dir, 'Procfile');
+  if (!fs.existsSync(p)) return '';
+  let text = '';
+  try { text = fs.readFileSync(p, 'utf8'); } catch { return ''; }
+  const line = text.split('\n').map((l) => l.trim()).find((l) => /^web\s*:/i.test(l));
+  if (!line) return '';
+  const cmd = line.replace(/^web\s*:/i, '').trim();
+  if (!cmd) return '';
+  // The sandbox has no procfile runner; the command itself is what we need.
+  return cmd;
+}
+
+function pythonEntryFile(dir) {
+  for (const name of ['server.py', 'main.py', 'app.py', 'wsgi.py']) {
+    if (fs.existsSync(path.join(dir, name))) return name;
+  }
+  return '';
+}
+
 function pythonStartCmd(dir) {
   const reqPath = path.join(dir, 'requirements.txt');
-  if (!fs.existsSync(reqPath)) return '';
+  const hasReq = fs.existsSync(reqPath);
   let req = '';
-  try { req = fs.readFileSync(reqPath, 'utf8'); } catch { return ''; }
+  if (hasReq) { try { req = fs.readFileSync(reqPath, 'utf8'); } catch { req = ''; } }
+  const entry = pythonEntryFile(dir);
+  // No requirements file but a plain python entry point: stdlib-only apps like
+  // that still need to run, so start the file directly.
+  if (!hasReq) return entry ? `python3 -u ${entry}` : '';
   // When pip refuses a system install the packages land in .venv, so the start
   // command has to run with that interpreter or it exits on a missing module.
   const venvPy = path.join(dir, '.venv', 'bin', 'python');
@@ -686,8 +713,14 @@ class Runner {
       }
     });
 
-    await waitForPort(port, child, 30000);
-    this.bus.append(deploy.id, `app listening on 127.0.0.1:${port}`, 'sys');
+    const adopted = await waitForPort(port, child, 30000, this.ports);
+    if (adopted && adopted !== port) {
+      this.bus.append(deploy.id, `the app ignored PORT and opened ${adopted} itself; using that port`, 'sys');
+      this.ports.delete(port);
+      rec.port = adopted;
+      this.ports.add(adopted);
+    }
+    this.bus.append(deploy.id, `app listening on 127.0.0.1:${rec.port}`, 'sys');
     return rec;
   }
 }
@@ -701,14 +734,63 @@ function portFree(port) {
   });
 }
 
-function waitForPort(port, child, timeoutMs) {
+// An app that ignores $PORT and binds its own port still runs; MARFA just has
+// to find out which port that was. Reads the child's process tree, then the
+// listening sockets in /proc/net/tcp that belong to it.
+function childListenPorts(child, reserved) {
+  if (!child || !child.pid) return [];
+  const pids = new Set([child.pid]);
+  try {
+    for (const entry of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      let stat = '';
+      try { stat = fs.readFileSync(`/proc/${entry}/stat`, 'utf8'); } catch { continue; }
+      const close = stat.lastIndexOf(')');
+      if (close < 0) continue;
+      const fields = stat.slice(close + 2).split(' ');
+      const ppid = Number(fields[1]);
+      if (pids.has(ppid)) pids.add(Number(entry));
+    }
+  } catch { /* no procfs: fall through with the direct pid */ }
+  const inodes = new Set();
+  for (const pid of pids) {
+    let fds = [];
+    try { fds = fs.readdirSync(`/proc/${pid}/fd`); } catch { continue; }
+    for (const fd of fds) {
+      let link = '';
+      try { link = fs.readlinkSync(`/proc/${pid}/fd/${fd}`); } catch { continue; }
+      const m = link.match(/^socket:\[(\d+)\]$/);
+      if (m) inodes.add(m[1]);
+    }
+  }
+  if (!inodes.size) return [];
+  const ports = new Set();
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n').slice(1)) {
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 10) continue;
+      if (cols[3] !== '0A') continue; // LISTEN
+      const inode = cols[9];
+      if (!inodes.has(inode)) continue;
+      const portHex = cols[1].split(':')[1];
+      const port = parseInt(portHex, 16);
+      if (port && !reserved.has(port)) ports.add(port);
+    }
+  }
+  return [...ports];
+}
+
+function waitForPort(port, child, timeoutMs, reserved) {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     let settled = false;
-    const finish = (err) => {
+    let found = null;
+    const finish = (err, adopted) => {
       if (settled) return;
       settled = true;
-      if (err) reject(err); else resolve();
+      if (err) reject(err); else { found = adopted || null; resolve(adopted || null); }
     };
     const tryOnce = () => {
       if (settled) return;
@@ -717,6 +799,8 @@ function waitForPort(port, child, timeoutMs) {
       sock.once('error', () => {
         sock.destroy();
         if (child.exitCode !== null) return finish(new Error(`app exited before it started listening (code ${child.exitCode})`));
+        const elsewhere = childListenPorts(child, reserved || new Set());
+        if (elsewhere.length) return finish(null, elsewhere[0]);
         if (Date.now() - started > timeoutMs) return finish(new Error('app did not start listening within 30s'));
         setTimeout(tryOnce, 300);
       });
@@ -873,6 +957,7 @@ class Engine {
       const hasBuild = Boolean(project.buildCmd || scripts.build);
       const buildCmd = project.buildCmd || (scripts.build ? `${packageManager} run build` : '');
       let startCmd = project.startCmd
+        || procfileStartCmd(dir)
         || (scripts.start ? 'npm start' : '')
         || (pkg && pkg.main ? `node ${pkg.main}` : '')
         || (fs.existsSync(path.join(dir, 'server.js')) ? 'node server.js' : '')
@@ -1859,9 +1944,43 @@ module.exports = function createPlatform(opts) {
       return false;
     }
 
-    if (!p.startsWith('/api/')) return false;
+    if (!p.startsWith('/api/')) {
+      // A page under /p/<slug>/ that asks for an absolute file (/three.min.js,
+      // /icon-192.png) means its own app's file, as long as MARFA does not
+      // serve that exact path itself.
+      const assetRef = String(req.headers.referer || '');
+      const assetSlug = (assetRef.match(/\/p\/([a-z0-9-]+)(?:\/|$)/) || [])[1];
+      if (assetSlug && !fs.existsSync(path.join(PUBLIC_DIR, p.replace(/^\/+/, '')))) {
+        const assetProject = store.data.projects.find((x) => x.slug === assetSlug);
+        const assetDeploy = assetProject && assetProject.deploys.find((d) => d.id === assetProject.activeDeployId);
+        if (assetDeploy) {
+          req.url = `/p/${assetProject.slug}${req.url}`;
+          await serveDeploy(assetDeploy, assetProject, req, res, `/p/${assetProject.slug}`);
+          return true;
+        }
+      }
+      return false;
+    }
 
-    const session = getSession(req);
+    // A page served from /p/<slug>/ that calls absolute /api/... paths is
+    // talking to its own app, not to MARFA. Only applies when there is no
+    // MARFA session, so the console and the owner view keep working.
+    const bareSession = getSession(req);
+    if (!bareSession) {
+      const ref = String(req.headers.referer || '');
+      const refSlug = (ref.match(/\/p\/([a-z0-9-]+)(?:\/|$)/) || [])[1];
+      if (refSlug) {
+        const refProject = store.data.projects.find((x) => x.slug === refSlug);
+        const refDeploy = refProject && refProject.deploys.find((d) => d.id === refProject.activeDeployId);
+        if (refDeploy) {
+          req.url = `/p/${refProject.slug}${req.url}`;
+          await serveDeploy(refDeploy, refProject, req, res, `/p/${refProject.slug}`);
+          return true;
+        }
+      }
+    }
+
+    const session = bareSession;
     if (!session) { json(res, 401, { error: 'not signed in' }); return true; }
     const method = req.method || 'GET';
     ensureShape();
