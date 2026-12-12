@@ -2008,6 +2008,7 @@ module.exports = function createPlatform(opts) {
     // Key-value store for running apps: the same bearer token that deploys a
     // project can read and write its keys, so an app has somewhere to keep state
     // without a Redis server.
+    const kvMethod = req.method || 'GET';
     const kvApi = p.match(/^\/api\/kv\/(p_[a-f0-9]+)(?:\/([^/]+))?$/);
     if (kvApi) {
       const token = tokenFromRequest(req);
@@ -2019,18 +2020,18 @@ module.exports = function createPlatform(opts) {
       ensureShape();
       const bucket = store.data.kv[kvProject.id] || (store.data.kv[kvProject.id] = {});
       const key = kvApi[2] ? decodeURIComponent(kvApi[2]) : '';
-      if (!key && method === 'GET') { json(res, 200, { keys: Object.keys(bucket) }); return true; }
+      if (!key && kvMethod === 'GET') { json(res, 200, { keys: Object.keys(bucket) }); return true; }
       if (!key) { json(res, 400, { error: 'give a key in the path' }); return true; }
-      if (method === 'GET') {
+      if (kvMethod === 'GET') {
         if (!(key in bucket)) { json(res, 404, { error: 'no such key' }); return true; }
         json(res, 200, { key, value: bucket[key] }); return true;
       }
-      if (method === 'DELETE') {
+      if (kvMethod === 'DELETE') {
         delete bucket[key];
         store.save();
         json(res, 200, { deleted: true, key }); return true;
       }
-      if (method === 'POST' || method === 'PUT') {
+      if (kvMethod === 'POST' || kvMethod === 'PUT') {
         let body;
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
         const value = typeof body.value === 'string' ? body.value : JSON.stringify(body.value);
