@@ -788,7 +788,8 @@ function renderDocs() {
     ['مهام مجدولة', 'مشروع المهمة بياخد جدولة بخمس خانات وأمر شل. بيتنفذ على السيرفر، وكل تشغيل بيتسجل بمخرجاته، وتقدر تشغله بإيدك.'],
     ['الدومين', 'ضيف الدومين في إعدادات المشروع، واعمل CNAME على ' + window.location.host + '، وبعدين اضغط فحص. الحالة بتتغير لشغال لما الـ DNS يظبط.'],
     ['النشر من الترمنال', 'اعمل مفتاح API من الإعدادات، وبعدين POST على /api/hooks/deploy مع هيدر Authorization: Bearer <key>.'],
-    ['الرجوع لنسخة قديمة', 'كل نشر محفوظ. من قائمة النشر جنب المشروع اختار انشر تاني، أو من صفحة النشر ارجع لنسخة بعينها.']
+    ['الرجوع لنسخة قديمة', 'كل نشر محفوظ. من قائمة النشر جنب المشروع اختار انشر تاني، أو من صفحة النشر ارجع لنسخة بعينها.'],
+    ['إيه اللي بيشتغل هنا', 'Node 26 وPython 3.11 والمواقع الثابتة. مفيش Docker ولا Go ولا PHP ولا Ruby ولا Java، والبناء بيرفضهم برسالة واضحة. السيرفر 512 ميجا، وتطبيقين شغالين في نفس الوقت، وبناء واحد في نفس الوقت، وريبو لحد 80 ميجا.']
   ] : [
     ['From repo to link', 'Connect a GitHub repo from New Project, pick the branch, and leave the build command empty when the repo has a package.json. MARFA reads the project and works it out.'],
     ['Variables', 'Project settings, then Environment. Values are stored with the project, reach the app at runtime, and stay masked on screen until you copy them.'],
@@ -797,7 +798,8 @@ function renderDocs() {
     ['Scheduled jobs', 'A job project has a five-field schedule and a shell command. It runs on the server, every run is logged with its output, and you can trigger one by hand.'],
     ['Domains', 'Add the domain in project settings, point a CNAME at ' + window.location.host + ', then press Check. It flips to active when DNS agrees.'],
     ['Deploy from a terminal', 'Create an API token in Settings, then POST to /api/hooks/deploy with an Authorization: Bearer <key> header.'],
-    ['Rolling back', 'Every deploy is kept. Use Redeploy from the project menu, or roll back to a specific deploy from the Deployments page.']
+    ['Rolling back', 'Every deploy is kept. Use Redeploy from the project menu, or roll back to a specific deploy from the Deployments page.'],
+    ['What actually runs here', 'Node 26, Python 3.11 and static sites. No Docker, no Go, PHP, Ruby or Java: a repo that needs one is refused with a plain message. The instance is 512MB, two apps run at once, one build at a time, and a repo can be up to 80MB.']
   ];
   v.innerHTML = pageHead(t('docTitle'), t('docSub')) +
     sections.map(function (s) {
