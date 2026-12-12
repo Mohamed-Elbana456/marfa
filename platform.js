@@ -31,15 +31,7 @@ const PORT_SPAN = 40;
 const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
-const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024, appBytes: 8 * 1024 * 1024 };
-// A static site is a few small files. An uploaded app brings a whole tree: a
-// server script, its assets and whatever data it ships with. Static uploads
-// keep the small cap so the store cannot grow quietly; apps get the archive
-// cap, and only the owner can upload an app at all.
-function uploadLimitFor(project) {
-  return project && project.startCmd ? UPLOAD_LIMITS.appBytes : UPLOAD_LIMITS.bytes;
-}
-function mbOf(bytes) { return Math.round(bytes / (1024 * 1024)); }
+const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024 };
 // Key-value store: small on purpose, it lives inside the same stored document.
 const KV_LIMITS = { keys: 100, valueChars: 4096 };
 // Preview projects: one per pull request, capped so the store cannot grow forever.
@@ -1840,7 +1832,7 @@ module.exports = function createPlatform(opts) {
       if (toDay && day > toDay) continue;
       const m = store.data.metrics[day][projectId];
       if (!m) continue;
-      out.days.push({ day, requests: m.requests, bytes: m.bytes });
+      out.days.push({ day, requests: m.requests, errors: m.errors, bytes: m.bytes });
       out.requests += m.requests; out.bytes += m.bytes; out.ok += m.ok; out.errors += m.errors;
       for (const k of ['paths', 'browsers', 'devices', 'countries']) {
         for (const key of Object.keys(m[k] || {})) out[k][key] = (out[k][key] || 0) + m[k][key];
@@ -1940,13 +1932,12 @@ module.exports = function createPlatform(opts) {
   async function deployStaticEntries(project, entries, message, actor) {
     let total = 0;
     const clean = [];
-    const cap = uploadLimitFor(project);
     for (const entry of entries) {
       const rel = safeRelative(entry.path);
       if (!rel) continue;
       total += entry.content.length;
-      if (total > cap) {
-        const err = new Error('the upload is larger than ' + mbOf(cap) + ' MB');
+      if (total > UPLOAD_LIMITS.bytes) {
+        const err = new Error('the upload is larger than 2 MB');
         err.status = 413;
         throw err;
       }
@@ -2498,6 +2489,40 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
+    // Traffic across every project the account can see, day by day. The numbers
+    // are the same ones the per-project endpoint returns, only summed up front so
+    // the analytics panel does not have to fan out one request per project.
+    if (p === '/api/metrics' && method === 'GET') {
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') || 7)));
+      const today = dayKey();
+      const firstDay = dayKey(new Date(Date.now() - (days - 1) * 86400000));
+      const byDay = {};
+      for (let i = days - 1; i >= 0; i--) byDay[dayKey(new Date(Date.now() - i * 86400000))] = { requests: 0, errors: 0, bytes: 0 };
+      const list = [];
+      let totalRequests = 0, totalErrors = 0, totalBytes = 0;
+      for (const project of store.data.projects.filter(canSeeProject)) {
+        const m = metricsFor(project.id, firstDay, today);
+        if (!m.requests) continue;
+        for (const d of m.days) {
+          const bucket = byDay[d.day];
+          if (!bucket) continue;
+          bucket.requests += d.requests;
+          bucket.errors += d.errors || 0;
+          bucket.bytes += d.bytes || 0;
+        }
+        totalRequests += m.requests; totalErrors += m.errors; totalBytes += m.bytes;
+        const top = Object.keys(m.paths).sort((x, y) => m.paths[y] - m.paths[x]).slice(0, 5).map((path) => ({ path, hits: m.paths[path] }));
+        list.push({ id: project.id, name: project.name, slug: project.slug, requests: m.requests, errors: m.errors, bytes: m.bytes, top });
+      }
+      list.sort((x, y) => y.requests - x.requests);
+      json(res, 200, {
+        days: Object.keys(byDay).sort().map((day) => ({ day, requests: byDay[day].requests, errors: byDay[day].errors, bytes: byDay[day].bytes })),
+        totals: { requests: totalRequests, errors: totalErrors, bytes: totalBytes, projects: list.length },
+        projects: list.slice(0, 12),
+      });
+      return true;
+    }
+
     // The GitHub card: read a repo and its branches before creating anything.
     // Works with no account for public repos; a server token covers private ones.
     if (p === '/api/github/status' && method === 'GET') {
@@ -2754,9 +2779,9 @@ module.exports = function createPlatform(opts) {
         // gets the message instead of a dropped connection.
         const declared = Number(req.headers['content-length'] || 0);
         const ctypeHint = String(req.headers['content-type'] || '');
-        const bodyCap = ctypeHint.indexOf('json') >= 0 ? uploadLimitFor(project) * 2 : UPLOAD_LIMITS.zipBytes;
+        const bodyCap = ctypeHint.indexOf('json') >= 0 ? UPLOAD_LIMITS.bytes * 2 : UPLOAD_LIMITS.zipBytes;
         if (declared > bodyCap) {
-          json(res, 413, { error: ctypeHint.indexOf('json') >= 0 ? 'the upload is larger than ' + mbOf(uploadLimitFor(project)) + ' MB' : 'the archive is larger than 8 MB' });
+          json(res, 413, { error: ctypeHint.indexOf('json') >= 0 ? 'the upload is larger than 2 MB' : 'the archive is larger than 8 MB' });
           return true;
         }
         let entries = [];
@@ -2769,7 +2794,7 @@ module.exports = function createPlatform(opts) {
           let body;
           // Base64 turns 2MB of files into about 2.8MB of JSON, so the body cap
           // has to follow the upload limit instead of the default 200KB.
-          try { body = await readBody(req, uploadLimitFor(project) * 2); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
+          try { body = await readBody(req, UPLOAD_LIMITS.bytes * 2); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
           const files = Array.isArray(body.files) ? body.files : [];
           entries = files.map((f) => ({ path: f.path, content: Buffer.from(String(f.data || ''), 'base64') }));
         }
