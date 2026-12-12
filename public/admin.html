@@ -72,22 +72,46 @@ button.sm{height:28px;padding:0 10px;font-size:.72rem;background:transparent;bor
   var msg = document.getElementById('msg');
   var emailInput = document.getElementById('email');
   function show(kind, text) { msg.className = 'msg ' + kind; msg.textContent = text; }
+  var ownerEmail = '';
   function render(accounts) {
     if (!accounts.length) { rows.innerHTML = '<tr><td colspan="5" class="note">مفيش حسابات.</td></tr>'; return; }
     rows.innerHTML = accounts.map(function (a) {
-      return '<tr><td>' + a.email + '</td><td style="font-family:var(--ff)">' + (a.name || '—') + '</td>' +
+      var isOwner = String(a.email).toLowerCase() === String(ownerEmail).toLowerCase();
+      var del = isOwner ? '' : '<button class="sm" data-del="' + a.email + '" style="margin-inline-start:6px;color:#b3261e">احذف</button>';
+      return '<tr><td>' + a.email + (isOwner ? ' <span class="pill">owner</span>' : '') + '</td><td style="font-family:var(--ff)">' + (a.name || '—') + '</td>' +
         '<td>' + a.providers.join(', ') + '</td>' +
         '<td>' + (a.hasPassword ? '<span class="pill">scrypt</span>' : '<span class="pill">—</span>') + '</td>' +
-        '<td style="text-align:end"><button class="sm" data-email="' + a.email + '">اختار</button></td></tr>';
+        '<td style="text-align:end"><button class="sm" data-email="' + a.email + '">اختار</button>' + del + '</td></tr>';
     }).join('');
   }
   function load() {
     fetch('/api/admin/accounts', { headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || r.status); return b; }); })
-      .then(function (b) { render(b.accounts || []); })
+      .then(function (b) { ownerEmail = b.owner || ''; render(b.accounts || []); })
       .catch(function (err) { rows.innerHTML = '<tr><td colspan="5" class="note">' + err.message + '</td></tr>'; });
   }
   rows.addEventListener('click', function (ev) {
+    var del = ev.target.closest('[data-del]');
+    if (del) {
+      var target = del.getAttribute('data-del');
+      if (del.getAttribute('data-armed') !== '1') {
+        del.setAttribute('data-armed', '1');
+        del.textContent = 'تأكيد الحذف';
+        return;
+      }
+      del.disabled = true;
+      fetch('/api/admin/delete-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: target })
+      }).then(function (r) { return r.json().then(function (b) { if (!r.ok) throw new Error(b.error || r.status); return b; }); })
+        .then(function (b) {
+          show('ok', 'اتحذف ' + target + (b.projectsMoved ? ' — ' + b.projectsMoved + ' مشروع اتنقلوا لحسابك.' : '.'));
+          load();
+        })
+        .catch(function (err) { show('err', err.message); del.disabled = false; del.removeAttribute('data-armed'); del.textContent = 'احذف'; });
+      return;
+    }
     var t = ev.target.closest('[data-email]');
     if (!t) return;
     emailInput.value = t.getAttribute('data-email');
