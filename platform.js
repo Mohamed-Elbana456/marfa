@@ -1122,7 +1122,7 @@ class Engine {
   // into the store as well. A restart of MARFA itself then still shows the log.
   keepLogTail(deploy) {
     try {
-      const tail = bus.history(deploy.id).slice(-150).map((l) => `${l.t} ${l.line}`);
+      const tail = this.bus.history(deploy.id).slice(-150).map((l) => `${l.t} ${l.line}`);
       if (!tail.length) return;
       deploy.logTail = tail;
       deploy.logTailAt = nowIso();
