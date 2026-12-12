@@ -254,6 +254,7 @@ var STR = {
   envDeleted: ['المتغيّر اتمسح.', 'Variable removed.'],
   autoRestart: ['إعادة تشغيل تلقائية لو التطبيق وقع', 'Restart automatically if the app crashes'],
   logsTitle: ['سجل النشر', 'Deploy log'],
+  logDownload: ['تنزيل اللوج', 'Download log'],
   logsEmpty: ['بنستنى أول سطر…', 'Waiting for the first line…'],
   err: ['حصلت مشكلة. جرّب تاني.', 'Something went wrong. Try again.'],
   noAccess: ['الجلسة انتهت. سجّل الدخول تاني.', 'Your session ended. Sign in again.'],
@@ -1425,6 +1426,7 @@ function confirmDelete(id) {
 function openLogs(deployId, projectId) {
   var p = projectId ? projectById(projectId) : null;
   openDrawer((p ? p.name + ' · ' : '') + t('logsTitle'),
+    '<div style="margin-bottom:10px"><a class="btn sm" href="/api/deploys/' + deployId + '/log">' + t('logDownload') + '</a></div>' +
     '<div class="logbox" id="logBox"><span class="ln"><span class="body" style="color:var(--fg-2)">' + t('logsEmpty') + '</span></span></div>');
   var box = el('logBox');
   box.innerHTML = '';
