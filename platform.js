@@ -1826,7 +1826,7 @@ module.exports = function createPlatform(opts) {
 
     if (p === '/api/events' && method === 'GET') {
       ensureShape();
-      json(res, 200, { events: store.data.events.slice(0, 60) });
+      json(res, 200, { events: store.data.events.slice(0, 200) });
       return true;
     }
 
@@ -2067,6 +2067,7 @@ module.exports = function createPlatform(opts) {
         }
         store.data.projects.unshift(project);
         store.save();
+        try { addEvent('project_created', project, 'created ' + project.name + ' (' + project.kind + ')'); } catch (e) { /* best effort */ }
         json(res, 201, { project: projectView(project) });
         return true;
       }
@@ -2094,6 +2095,7 @@ module.exports = function createPlatform(opts) {
       };
       store.data.projects.unshift(project);
       store.save();
+      try { addEvent('project_created', project, 'created ' + project.name + ' from ' + project.repo.replace('https://github.com/', '')); } catch (e) { /* best effort */ }
       const deploy = engine.startAsync(project, { reason: 'first deploy' });
       json(res, 201, { project: projectView(project), deployId: deploy.id, status: deploy.status });
       return true;
@@ -2213,6 +2215,7 @@ module.exports = function createPlatform(opts) {
           if (project.domains.some((d) => d.host === host)) { json(res, 400, { error: 'That domain is already on this project' }); return true; }
           project.domains.push({ host, addedAt: nowIso(), status: 'pending', checkedAt: null, note: '' });
           store.save();
+          try { addEvent('domain', project, 'added domain ' + host); } catch (e) { /* best effort */ }
           json(res, 201, { domains: project.domains, target: appHost() });
           return true;
         }
@@ -2232,6 +2235,7 @@ module.exports = function createPlatform(opts) {
           const host = String(body.host || '').trim().toLowerCase();
           project.domains = project.domains.filter((d) => d.host !== host);
           store.save();
+          try { addEvent('domain', project, 'removed domain ' + host); } catch (e) { /* best effort */ }
           json(res, 200, { domains: project.domains });
           return true;
         }
@@ -2293,6 +2297,7 @@ module.exports = function createPlatform(opts) {
       if (!sub && method === 'GET') { json(res, 200, { project: projectView(project) }); return true; }
 
       if (!sub && method === 'DELETE') {
+        try { addEvent('project_deleted', project, 'deleted ' + project.name); } catch (e) { /* best effort */ }
         for (const d of project.deploys) await runner.stop(d.id, 'project deleted');
         store.data.projects = store.data.projects.filter((x) => x.id !== project.id);
         store.save();
@@ -2303,6 +2308,7 @@ module.exports = function createPlatform(opts) {
       if (sub === '/deploy' && method === 'POST') {
         let body = {};
         try { body = await readBody(req); } catch { /* empty body is fine */ }
+        try { addEvent('deploy_start', project, body.reason || 'deploy pressed by hand'); } catch (e) { /* best effort */ }
         const deploy = engine.startAsync(project, { reason: body.reason || 'manual deploy' });
         json(res, 200, { deployId: deploy.id, status: deploy.status });
         return true;
@@ -2314,6 +2320,7 @@ module.exports = function createPlatform(opts) {
         const target = project.deploys.find((d) => d.id === body.deployId);
         if (!target) { json(res, 404, { error: 'no such deploy' }); return true; }
         if (!target.commit) { json(res, 400, { error: 'that deploy has no commit recorded' }); return true; }
+        try { addEvent('rollback', project, 'rolled back to ' + String(target.commit).slice(0, 7)); } catch (e) { /* best effort */ }
         const deploy = engine.startAsync(project, { commit: target.commit, message: target.message, reason: `rollback to ${target.commit.slice(0, 7)}` });
         json(res, 200, { deployId: deploy.id, status: deploy.status });
         return true;
@@ -2328,6 +2335,7 @@ module.exports = function createPlatform(opts) {
         if (method === 'DELETE') delete project.env[key];
         else project.env[key] = String(body.value === undefined ? '' : body.value).slice(0, 4000);
         store.save();
+        try { addEvent('env', project, (method === 'DELETE' ? 'removed variable ' : 'set variable ') + key); } catch (e) { /* best effort */ }
         json(res, 200, { project: projectView(project) });
         return true;
       }
@@ -2341,6 +2349,7 @@ module.exports = function createPlatform(opts) {
         if (body.kind === 'static' || body.kind === 'node' || body.kind === 'auto') project.kind = body.kind;
         if (typeof body.autoRestart === 'boolean') project.autoRestart = body.autoRestart;
         store.save();
+        try { addEvent('settings', project, 'saved project settings'); } catch (e) { /* best effort */ }
         json(res, 200, { project: projectView(project) });
         return true;
       }
