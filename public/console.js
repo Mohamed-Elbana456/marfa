@@ -216,6 +216,12 @@ var STR = {
   seName: ['الاسم', 'Name'],
   seMail: ['الإيميل', 'Email'],
   seProvider: ['طريقة الدخول', 'Signed in with'],
+  activity: ['النشاط', 'Activity'],
+  activitySub: ['كل حاجة حصلت على حسابك: نشر، إعدادات، متغيرات، دومينات.', 'Everything that happened on your account: deploys, settings, variables, domains.'],
+  actAll: ['الكل', 'All'],
+  actDeploys: ['النشر', 'Deploys'],
+  actSettings: ['الإعدادات', 'Settings'],
+  actNone: ['مفيش نشاط بالفلتر ده لسه.', 'No activity for this filter yet.'],
   seUsage: ['الاستخدام والحدود', 'Usage and limits'],
   seUsageSub: ['الحدود دي حدود الخطة المجانية على السيرفر اللي شغال دلوقتي. مفيش ترقية ولا كارت ولا دفعة.', 'These are the free plan limits on the server running right now. No upgrade, no card, no payment.'],
   seProjectsUsed: ['المشاريع', 'Projects'],
@@ -373,7 +379,7 @@ function duration(a, b) {
 
 var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null, filter: 'all', sort: 'newest', events: [], logQuery: '' };
 
-var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'logs', 'integrations', 'docs', 'status', 'settings'];
+var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'activity', 'logs', 'integrations', 'docs', 'status', 'settings'];
 
 var STATUS_CLASS = {
   live: 'live', building: 'building', queued: 'building', cloning: 'building', starting: 'building', restarting: 'building',
@@ -958,6 +964,35 @@ function wireTokens() {
   });
 }
 
+var ACT_FILTER = 'all';
+function renderActivity() {
+  var v = el('view-activity');
+  var all = state.events || [];
+  var groups = {
+    all: function () { return true; },
+    deploys: function (e) { return /^deploy/.test(e.kind) || e.kind === 'rollback'; },
+    settings: function (e) { return ['env', 'settings', 'domain', 'project_created', 'project_deleted', 'token'].indexOf(e.kind) >= 0; }
+  };
+  var keep = groups[ACT_FILTER] || groups.all;
+  var rows = all.filter(keep);
+  var chips = ['all', 'deploys', 'settings'].map(function (k) {
+    return '<button class="btn ghost sm" data-act="act-filter" data-filter="' + k + '"' + (ACT_FILTER === k ? ' disabled' : '') + '>' +
+      t(k === 'all' ? 'actAll' : k === 'deploys' ? 'actDeploys' : 'actSettings') + '</button>';
+  }).join(' ');
+  var body = rows.length ? rows.map(function (e) {
+    var good = e.kind === 'deploy_ok' || e.kind === 'project_created';
+    var bad = e.kind === 'deploy_failed';
+    return '<div class="row"><i class="dot ' + (bad ? 'failed' : good ? 'live' : 'idle') + '"></i>' +
+      '<span class="grow"><span class="t" style="font-size:12.5px">' + esc(e.projectName || '—') + '</span>' +
+      '<span class="s"> ' + esc(e.message || '') + '</span></span>' +
+      '<span class="note" style="font-size:11px">' + esc(ago(e.at)) + '</span></div>';
+  }).join('') : '<div class="empty-inline">' + t('actNone') + '</div>';
+  v.innerHTML = pageHead(t('activity'), t('activitySub'), '<button class="btn ghost sm" data-act="act-refresh">' + t('seRefresh') + '</button>') +
+    '<div class="card"><div class="card-h"><h2>' + t('activity') + '</h2></div>' +
+    '<div class="card-b" style="padding-bottom:0"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' + chips + '</div></div>' +
+    '<div class="rows">' + body + '</div></div>';
+}
+
 function render() {
   VIEWS.forEach(function (name) {
     var sec = el('view-' + name);
@@ -975,6 +1010,7 @@ function render() {
   else if (state.view === 'domains') renderDomains();
   else if (state.view === 'storage') renderStorage();
   else if (state.view === 'analytics') renderAnalytics();
+  else if (state.view === 'activity') renderActivity();
   else if (state.view === 'logs') renderLogsView();
   else if (state.view === 'integrations') renderIntegrations();
   else if (state.view === 'docs') renderDocs();
@@ -1971,6 +2007,8 @@ document.addEventListener('click', function (e) {
         });
       return;
     }
+    if (act === 'act-filter') { ACT_FILTER = target.getAttribute('data-filter') || 'all'; render(); return; }
+    if (act === 'act-refresh') { load().then(function () { render(); }).catch(function () {}); return; }
     if (act === 'usage-refresh') {
       load().then(function () { render(); toast(t('loading') === '' ? '' : t('seRefresh')); }).catch(function () {});
       return;
