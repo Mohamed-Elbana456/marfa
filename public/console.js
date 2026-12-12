@@ -163,6 +163,10 @@ var STR = {
   hookTitle: ['لينك النشر (Hook)', 'Deploy hook'],
   hookHint: ['أي حد عنده اللينك ده يقدر يشغّل نشر للمشروع بـ POST، من غير تسجيل دخول.', 'Anyone with this URL can trigger a deploy with a POST, without signing in.'],
   hookNew: ['لينك جديد', 'New URL'],
+  prevTitle: ['نسخ المعاينة (Preview)', 'Preview deployments'],
+  prevHint: ['نسخة لكل Pull Request، بلينك خاص بيها، وبتتشال لوحدها لما الـ PR يتقفل.', 'One per pull request with its own URL, removed automatically when the PR closes.'],
+  prevEmpty: ['مفيش نسخ معاينة.', 'No previews yet.'],
+  prevDelete: ['احذف', 'Delete'],
   copy: ['انسخ', 'Copy'],
   outDir: ['مجلد المخرجات', 'Output directory'],
   create: ['انشر', 'Deploy'],
@@ -1888,7 +1892,15 @@ function projectSettings(id) {
       '<p class="note">' + t('hookHint') + '</p>' +
       '<div style="display:flex;gap:8px"><button class="btn ghost sm" id="hook-copy">' + t('copy') + '</button>' +
       '<button class="btn ghost sm" id="hook-new">' + t('hookNew') + '</button></div>' +
-      '<div class="msg" id="hook-msg"></div></div></div>';
+      '<div class="msg" id="hook-msg"></div></div></div>' +
+    '<div class="card" style="margin-top:20px"><div class="card-h"><h2>' + t('prevTitle') + '</h2></div>' +
+      '<div class="card-b"><p class="note">' + t('prevHint') + '</p>' +
+      '<div id="prev-list">' + ((p.previews && p.previews.length) ? p.previews.map(function (x) {
+        return '<div class="row" style="display:flex;gap:8px;align-items:center;padding:6px 0">' +
+          '<span class="mono ltr">#' + x.number + '</span><span class="note ltr">' + esc(x.branch || '') + '</span>' +
+          '<button class="btn ghost sm" data-prev-del="' + x.number + '">' + t('prevDelete') + '</button></div>';
+      }).join('') : '<div class="empty-inline">' + t('prevEmpty') + '</div>') + '</div>' +
+      '<div class="msg" id="prev-msg"></div></div></div>';
   openDrawer(p.name + ' · ' + t('pSettings'), html);
   wireDomains(id);
 
@@ -1927,6 +1939,15 @@ function projectSettings(id) {
     try { document.execCommand('copy'); toast(t('saved')); } catch (e) { /* select is enough */ }
   });
   if (el('hook-new')) el('hook-new').addEventListener('click', function () { makeHook(true); });
+  var prevBox = el('prev-list');
+  if (prevBox) prevBox.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-prev-del]');
+    if (!b) return;
+    b.disabled = true;
+    api('/api/projects/' + id + '/previews/' + b.getAttribute('data-prev-del'), { method: 'DELETE' })
+      .then(function () { toast(t('saved')); return load().then(function () { projectSettings(id); }); })
+      .catch(function (e) { b.disabled = false; var m = el('prev-msg'); if (m) { m.className = 'msg err'; m.textContent = (e && e.message) || t('err'); } });
+  });
   el('env-add').addEventListener('click', function () {
     var k = el('env-k').value.trim(), v = el('env-v').value;
     var msg = el('env-msg');
