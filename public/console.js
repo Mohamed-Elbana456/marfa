@@ -140,6 +140,7 @@ var STR = {
   cancel: ['إلغاء', 'Cancel'],
   confirmDel: ['امسح', 'Delete'],
   deleted: ['المشروع اتمسح.', 'Project deleted.'],
+  deployAlreadyRunning: ['فيه بناء شغال بالفعل — فتحتلك اللوج بتاعه.', 'A build is already running for this project; opening its log.'],
   redeployStarted: ['النشر بدأ. السجل بيتحمّل…', 'Deploy started. Loading the log…'],
 
   createTitle: ['مشروع جديد', 'New project'],
@@ -1378,7 +1379,10 @@ function redeploy(id) {
   var p = projectById(id);
   if (!p) return;
   api('/api/projects/' + id + '/deploy', { method: 'POST', body: { reason: 'manual redeploy' } })
-    .then(function (res) { toast(t('redeployStarted')); return load().then(function () { if (res && res.deployId) openLogs(res.deployId, id); }); })
+    .then(function (res) {
+      toast(res && res.alreadyRunning ? t('deployAlreadyRunning') : t('redeployStarted'));
+      return load().then(function () { if (res && res.deployId) openLogs(res.deployId, id); });
+    })
     .catch(function (e) { toast((e && e.message) || t('err')); });
 }
 function confirmDelete(id) {
