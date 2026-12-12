@@ -32,6 +32,8 @@ const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
 const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024 };
+// Key-value store: small on purpose, it lives inside the same stored document.
+const KV_LIMITS = { keys: 100, valueChars: 4096 };
 
 // Minimal zip reader: central directory, stored and deflated entries. Enough
 // for a site archive, no dependency and no disk write until it validates.
@@ -1628,6 +1630,7 @@ module.exports = function createPlatform(opts) {
     store.data.tokens = store.data.tokens || [];
     store.data.metrics = store.data.metrics || {};
     store.data.projects = store.data.projects || [];
+    store.data.kv = store.data.kv || {};
     // Projects made before ownership existed belong to the platform account.
     let claimed = false;
     for (const p of store.data.projects) {
@@ -2002,6 +2005,44 @@ module.exports = function createPlatform(opts) {
       return false;
     }
 
+    // Key-value store for running apps: the same bearer token that deploys a
+    // project can read and write its keys, so an app has somewhere to keep state
+    // without a Redis server.
+    const kvApi = p.match(/^\/api\/kv\/(p_[a-f0-9]+)(?:\/([^/]+))?$/);
+    if (kvApi) {
+      const token = tokenFromRequest(req);
+      if (!token) { json(res, 401, { error: 'invalid token' }); return true; }
+      const kvProject = engine.project(kvApi[1]);
+      const tokenEmail = String(token.email || '').toLowerCase();
+      const ownsIt = kvProject && (tokenEmail === OWNER_EMAIL || String(kvProject.owner || '').toLowerCase() === tokenEmail);
+      if (!ownsIt) { json(res, 404, { error: 'no such project' }); return true; }
+      ensureShape();
+      const bucket = store.data.kv[kvProject.id] || (store.data.kv[kvProject.id] = {});
+      const key = kvApi[2] ? decodeURIComponent(kvApi[2]) : '';
+      if (!key && method === 'GET') { json(res, 200, { keys: Object.keys(bucket) }); return true; }
+      if (!key) { json(res, 400, { error: 'give a key in the path' }); return true; }
+      if (method === 'GET') {
+        if (!(key in bucket)) { json(res, 404, { error: 'no such key' }); return true; }
+        json(res, 200, { key, value: bucket[key] }); return true;
+      }
+      if (method === 'DELETE') {
+        delete bucket[key];
+        store.save();
+        json(res, 200, { deleted: true, key }); return true;
+      }
+      if (method === 'POST' || method === 'PUT') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const value = typeof body.value === 'string' ? body.value : JSON.stringify(body.value);
+        if (!value || value.length > KV_LIMITS.valueChars) { json(res, 400, { error: `a value is up to ${KV_LIMITS.valueChars} characters` }); return true; }
+        if (Object.keys(bucket).length >= KV_LIMITS.keys && !(key in bucket)) { json(res, 400, { error: `up to ${KV_LIMITS.keys} keys per project` }); return true; }
+        bucket[key] = value;
+        store.save();
+        json(res, 200, { ok: true, key }); return true;
+      }
+      json(res, 405, { error: 'method_not_allowed' }); return true;
+    }
+
     // A page served from /p/<slug>/ that calls absolute /api/... paths is
     // talking to its own app, not to MARFA. The page it came from decides, so
     // this holds whether or not the visitor happens to be signed in to MARFA.
@@ -2098,6 +2139,38 @@ module.exports = function createPlatform(opts) {
       store.data.tokens = store.data.tokens.filter((t) => t.id !== body.id);
       store.save();
       json(res, 200, { deleted: true });
+      return true;
+    }
+
+    const kvRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/kv(?:\/([^/]+))?$/);
+    if (kvRoute) {
+      const project = engine.project(kvRoute[1]);
+      if (!canSeeProject(project)) { denyProject(); return true; }
+      ensureShape();
+      const bucket = store.data.kv[project.id] || (store.data.kv[project.id] = {});
+      const key = kvRoute[2] ? decodeURIComponent(kvRoute[2]) : '';
+      if (!key && method === 'GET') {
+        json(res, 200, {
+          limits: KV_LIMITS,
+          entries: Object.keys(bucket).map((k) => ({ key: k, value: bucket[k], chars: String(bucket[k]).length })),
+        });
+        return true;
+      }
+      if (!key) { json(res, 400, { error: 'give a key' }); return true; }
+      if (method === 'DELETE') { delete bucket[key]; store.save(); json(res, 200, { deleted: true, key }); return true; }
+      if (method === 'POST') {
+        let body;
+        try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+        const value = typeof body.value === 'string' ? body.value : JSON.stringify(body.value);
+        if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(key)) { json(res, 400, { error: 'a key is letters, digits, _ . : - up to 64 characters' }); return true; }
+        if (!value || value.length > KV_LIMITS.valueChars) { json(res, 400, { error: `a value is up to ${KV_LIMITS.valueChars} characters` }); return true; }
+        if (Object.keys(bucket).length >= KV_LIMITS.keys && !(key in bucket)) { json(res, 400, { error: `up to ${KV_LIMITS.keys} keys per project` }); return true; }
+        bucket[key] = value;
+        store.save();
+        json(res, 200, { ok: true, key });
+        return true;
+      }
+      json(res, 405, { error: 'method_not_allowed' });
       return true;
     }
 
