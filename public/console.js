@@ -209,6 +209,18 @@ var STR = {
   seName: ['الاسم', 'Name'],
   seMail: ['الإيميل', 'Email'],
   seProvider: ['طريقة الدخول', 'Signed in with'],
+  seUsage: ['الاستخدام والحدود', 'Usage and limits'],
+  seUsageSub: ['الحدود دي حدود الخطة المجانية على السيرفر اللي شغال دلوقتي. مفيش ترقية ولا كارت ولا دفعة.', 'These are the free plan limits on the server running right now. No upgrade, no card, no payment.'],
+  seProjectsUsed: ['المشاريع', 'Projects'],
+  seAppsUsed: ['تطبيقات شغالة دلوقتي', 'Running apps'],
+  seMemory: ['الذاكرة', 'Memory'],
+  seDisk: ['مساحة القرص', 'Disk space'],
+  seBuildsKept: ['نسخ البناء المحفوظة', 'Build copies kept'],
+  seBuildsKeptVal: ['آخر 3 نسخ لكل مشروع', 'Last 3 per project'],
+  seStoreWhere: ['مكان التخزين', 'Storage'],
+  seFree: ['مجاني', 'free'],
+  seOf: ['من', 'of'],
+  seRefresh: ['حدّث', 'Refresh'],
   seLang: ['اللغة', 'Language'],
   seLangNote: ['بتتغيّر على طول وبتفضل محفوظة بعد إعادة التحميل.', 'Applies immediately and stays after a reload.'],
   seOwner: ['مالك', 'Owner'],
@@ -833,6 +845,47 @@ function palette() {
   input.focus();
 }
 
+function usageBar(used, total, label, valueText) {
+  var pct = total ? Math.min(100, Math.round((used / total) * 100)) : 0;
+  var tone = pct > 85 ? 'err' : pct > 65 ? 'warn' : '';
+  return '<div style="margin-bottom:14px">' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:5px">' +
+      '<span class="note">' + esc(label) + '</span>' +
+      '<span class="note ltr" style="font-variant-numeric:tabular-nums">' + esc(valueText) + '</span>' +
+    '</div>' +
+    '<div style="height:7px;border-radius:99px;background:var(--line);overflow:hidden">' +
+      '<div class="' + tone + '" style="height:100%;width:' + pct + '%;border-radius:99px;background:' +
+        (tone === 'err' ? 'var(--red,#e5484d)' : tone === 'warn' ? 'var(--amber,#f5a524)' : 'var(--accent,#5b5bd6)') + '"></div>' +
+    '</div>' +
+  '</div>';
+}
+function mb(n) { return (Math.round((Number(n) || 0) / 1048576)) + ' MB'; }
+function gb(n) { return ((Number(n) || 0) / 1073741824).toFixed(1) + ' GB'; }
+
+function limitsCard() {
+  var sys = state.system || {};
+  var mem = sys.memory || {};
+  var disk = sys.disk || {};
+  var apps = Number(sys.runningApps || 0);
+  var maxApps = Number(sys.maxApps || 0);
+  var projects = Number(sys.projects || state.projects.length || 0);
+  var store = (sys.store && sys.store.where) || 'disk';
+  var html = '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('seUsage') + '</h2>' +
+    '<span class="spacer" style="flex:1"></span><button class="btn ghost sm" data-act="usage-refresh">' + t('seRefresh') + '</button></div>' +
+    '<div class="card-b">' +
+      '<p class="note" style="margin-bottom:14px">' + t('seUsageSub') + '</p>' +
+      usageBar(projects, Math.max(projects, 20), t('seProjectsUsed'), String(projects)) +
+      usageBar(apps, maxApps || 1, t('seAppsUsed'), apps + ' / ' + maxApps) +
+      (mem.limit ? usageBar(Number(mem.used || 0), Number(mem.limit), t('seMemory'), mb(mem.used) + ' / ' + mb(mem.limit)) : '') +
+      (disk.total ? usageBar(Number(disk.total) - Number(disk.free || 0), Number(disk.total), t('seDisk'), gb(disk.free) + ' ' + t('seFree') + ' ' + t('seOf') + ' ' + gb(disk.total)) : '') +
+      '<div class="stats" style="margin:0">' +
+        stat(t('seBuildsKept'), t('seBuildsKeptVal'), '', true) +
+        stat(t('seStoreWhere'), String(store), '', true) +
+      '</div>' +
+    '</div></div>';
+  return html;
+}
+
 function renderSettings() {
   var v = el('view-settings');
   var me = state.me || {};
@@ -850,6 +903,7 @@ function renderSettings() {
       '<button class="btn ghost sm" data-act="lang" data-lang="ar"' + (lang === 'ar' ? ' disabled' : '') + '>العربية</button> ' +
       '<button class="btn ghost sm" data-act="lang" data-lang="en"' + (lang === 'en' ? ' disabled' : '') + '>English</button>' +
     '</div></div>' +
+    limitsCard() +
     '<div class="card" style="margin-bottom:14px"><div class="card-h"><h2>' + t('tokensTitle') + '</h2></div><div class="card-b">' +
       '<p class="note" style="margin-bottom:10px">' + t('tokensSub') + '</p>' +
       '<div class="rows" id="tokenRows"><div class="empty-inline">' + t('tokenNone') + '</div></div>' +
@@ -1873,6 +1927,10 @@ document.addEventListener('click', function (e) {
     var act = target.getAttribute('data-act');
     if (act === 'new') { closeAllMenus(); typeChooser(); return; }
     if (act === 'new-web') { closeAllMenus(); createModal('web'); return; }
+    if (act === 'usage-refresh') {
+      load().then(function () { render(); toast(t('loading') === '' ? '' : t('seRefresh')); }).catch(function () {});
+      return;
+    }
     if (act === 'gh-pick') {
       var repoUrl = target.getAttribute('data-repo');
       var input = el('g-repo');
