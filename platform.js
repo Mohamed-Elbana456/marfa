@@ -1616,6 +1616,147 @@ module.exports = function createPlatform(opts) {
     };
   }
 
+  // The static upload path, shared by the drop zone and the Drive import so
+  // both produce exactly the same deploy record.
+  async function deployStaticEntries(project, entries, message) {
+    let total = 0;
+    const clean = [];
+    for (const entry of entries) {
+      const rel = safeRelative(entry.path);
+      if (!rel) continue;
+      total += entry.content.length;
+      if (total > UPLOAD_LIMITS.bytes) {
+        const err = new Error('the upload is larger than 2 MB');
+        err.status = 413;
+        throw err;
+      }
+      clean.push({ path: rel, content: entry.content });
+    }
+    if (!clean.length) {
+      const err = new Error('no usable files in that upload');
+      err.status = 400;
+      throw err;
+    }
+    const heads = new Set(clean.map((f) => f.path.split('/')[0]));
+    const nested = clean.every((f) => f.path.indexOf('/') > 0);
+    if (nested && heads.size === 1) {
+      const head = clean[0].path.split('/')[0];
+      for (const file of clean) file.path = file.path.slice(head.length + 1);
+    }
+    if (!clean.some((f) => /^index\.html?$/i.test(f.path))) {
+      const err = new Error('the site needs an index.html at the top level');
+      err.status = 400;
+      throw err;
+    }
+    const deployId = rid('d');
+    const dir = path.join(dataDir, 'builds', deployId);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const file of clean) {
+      const target = path.join(dir, file.path);
+      if (!target.startsWith(dir + path.sep)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, file.content);
+    }
+    const kept = await putUploadObject(store, deployId, clean);
+    const deploy = {
+      id: deployId, commit: null, message: message || ('uploaded ' + clean.length + ' files'),
+      status: 'live', reason: 'static upload', kind: 'static',
+      startedAt: nowIso(), finishedAt: nowIso(), error: null,
+      url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
+    };
+    for (const other of project.deploys) {
+      if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
+    }
+    project.deploys.unshift(deploy);
+    project.deploys = project.deploys.slice(0, 30);
+    project.activeDeployId = deploy.id;
+    store.save();
+    try { addEvent('deploy_ok', project, (message || 'uploaded ' + clean.length + ' files') + ' and went live'); } catch (e) { /* best effort */ }
+    return { deploy, files: clean.length, bytes: total, kept };
+  }
+
+  // A Drive share link -> the file id, or a clear reason it cannot be used.
+  function driveFileId(link) {
+    const raw = String(link || '').trim();
+    if (!/^https?:\/\/(drive|docs)\.google\.com\//i.test(raw)) return null;
+    if (/\/drive\/(u\/\d+\/)?folders\//i.test(raw)) return { folder: true };
+    let m = raw.match(/\/file\/d\/([\w-]{10,})/);
+    if (m) return { id: m[1] };
+    m = raw.match(/[?&]id=([\w-]{10,})/);
+    if (m) return { id: m[1] };
+    m = raw.match(/\/document\/d\/([\w-]{10,})/);
+    if (m) return { id: m[1], doc: true };
+    return null;
+  }
+
+  // The confirm link inside Google's virus-scan page.
+  function virusScanUrl(html) {
+    const form = html.match(/<form[^>]+action="([^"]+)"[^>]*>([\s\S]*?)<\/form>/i);
+    if (!form) return null;
+    const action = form[1].replace(/&amp;/g, '&');
+    const inputs = {};
+    const re = /<input[^>]+name="([^"]+)"[^>]*value="([^"]*)"/gi;
+    let m;
+    while ((m = re.exec(form[2]))) inputs[m[1]] = m[2].replace(/&amp;/g, '&');
+    if (!Object.keys(inputs).length) return null;
+    return action + (action.includes('?') ? '&' : '?') + new URLSearchParams(inputs).toString();
+  }
+
+  // Downloads a public Drive file and says plainly what went wrong when it cannot.
+  async function fetchDriveFile(id) {
+    const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+    let res;
+    try {
+      res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'marfa-import' } });
+    } catch (err) {
+      return { error: 'Google Drive did not answer; try again' };
+    }
+    if (!res.ok) return { error: `Google Drive answered ${res.status}` };
+    const finalUrl = String(res.url || '');
+    const ctype = String(res.headers.get('content-type') || '');
+    const declared = Number(res.headers.get('content-length') || 0);
+    if (declared > UPLOAD_LIMITS.zipBytes) return { error: `that file is ${Math.round(declared / 1048576)}MB, the limit is 8MB` };
+    let buf;
+    try {
+      buf = Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      return { error: 'the download stopped early; try again' };
+    }
+    if (buf.length > UPLOAD_LIMITS.zipBytes) return { error: `that file is ${Math.round(buf.length / 1048576)}MB, the limit is 8MB` };
+    if (buf.length === 0) return { error: 'Google Drive sent an empty file' };
+    if (/accounts\.google\.com/.test(finalUrl)) {
+      return { error: 'that file is not shared publicly: in Drive, Share -> Anyone with the link -> Viewer, then paste the link again' };
+    }
+    if (/text\/html/i.test(ctype)) {
+      const head = buf.subarray(0, 4000).toString('utf8');
+      if (/Sign in - Google Accounts|You need access|Request access/i.test(head)) {
+        return { error: 'that file is not shared publicly: in Drive, Share -> Anyone with the link -> Viewer, then paste the link again' };
+      }
+      if (/Virus scan warning|too large to scan for viruses/i.test(head)) {
+        // Google asks for one more confirmation on files it did not scan; the page
+        // carries the exact URL that hands the bytes over.
+        const follow = virusScanUrl(head);
+        if (follow) {
+          try {
+            const again = await fetch(follow, { headers: { 'User-Agent': 'marfa-import' } });
+            if (again.ok) {
+              const buf2 = Buffer.from(await again.arrayBuffer());
+              if (buf2.length && buf2.length <= UPLOAD_LIMITS.zipBytes) {
+                return { buf: buf2, ctype: String(again.headers.get('content-type') || ''), finalUrl: String(again.url || '') };
+              }
+              if (buf2.length > UPLOAD_LIMITS.zipBytes) return { error: `that file is ${Math.round(buf2.length / 1048576)}MB, the limit is 8MB` };
+            }
+          } catch { /* fall through to the message below */ }
+        }
+        return { error: 'Google Drive would not hand the file over (quota or virus scan); download it and upload the zip instead' };
+      }
+      if (/Google Drive - Quota exceeded/i.test(head)) {
+        return { error: 'Google Drive says this file was downloaded too many times today; try again later or upload the zip directly' };
+      }
+    }
+    return { buf, ctype, finalUrl };
+  }
+
   async function handle(req, res, url) {
     const p = url.pathname;
 
@@ -1857,6 +1998,44 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
+    // Import a public Google Drive file or zip into a static upload project.
+    if (p === '/api/drive' && method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
+      const project = engine.project(body.projectId);
+      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (project.kind !== 'upload') { json(res, 400, { error: 'this project does not take uploads' }); return true; }
+      const parsed = driveFileId(body.link);
+      if (!parsed) { json(res, 400, { error: 'Paste a Google Drive share link, like https://drive.google.com/file/d/<id>/view' }); return true; }
+      if (parsed.folder) { json(res, 400, { error: 'That is a folder link. In Drive, download the folder as a zip, share that zip, and paste its link' }); return true; }
+      if (parsed.doc) { json(res, 400, { error: 'That is a Google Doc, not a website. Share the html or a zip of the site' }); return true; }
+      const got = await fetchDriveFile(parsed.id);
+      if (got.error) { json(res, 400, { error: got.error }); return true; }
+      let entries = [];
+      const isZip = /application\/zip|application\/octet-stream|x-zip/i.test(got.ctype)
+        || (got.buf.length > 4 && got.buf[0] === 0x50 && got.buf[1] === 0x4b);
+      if (isZip) {
+        try {
+          entries = unzipEntries(got.buf);
+        } catch (err) {
+          json(res, 400, { error: `that zip could not be read: ${err.message}` });
+          return true;
+        }
+      } else if (/text\/html/i.test(got.ctype) || /^\s*<!doctype html|^\s*<html/i.test(got.buf.subarray(0, 200).toString('utf8'))) {
+        entries = [{ path: 'index.html', content: got.buf }];
+      } else {
+        json(res, 400, { error: 'that file is not a website: share a zip of the site or a single html file' });
+        return true;
+      }
+      try {
+        const out = await deployStaticEntries(project, entries, 'imported from Google Drive');
+        json(res, 201, { deploy: out.deploy, url: out.deploy.url, files: out.files, bytes: out.bytes, stored: out.kept });
+      } catch (err) {
+        json(res, err.status || 400, { error: err.message });
+      }
+      return true;
+    }
+
     if (p === '/api/projects' && method === 'POST') {
       let body;
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
@@ -1947,49 +2126,12 @@ module.exports = function createPlatform(opts) {
         }
         if (!entries.length) { json(res, 400, { error: 'the upload had no files' }); return true; }
         if (entries.length > UPLOAD_LIMITS.files) { json(res, 400, { error: 'too many files, the limit is ' + UPLOAD_LIMITS.files }); return true; }
-        let total = 0;
-        const clean = [];
-        for (const entry of entries) {
-          const rel = safeRelative(entry.path);
-          if (!rel) continue;
-          total += entry.content.length;
-          if (total > UPLOAD_LIMITS.bytes) { json(res, 413, { error: 'the upload is larger than 2 MB' }); return true; }
-          clean.push({ path: rel, content: entry.content });
+        try {
+          const out = await deployStaticEntries(project, entries, 'uploaded ' + entries.length + ' files');
+          json(res, 201, { deploy: out.deploy, url: out.deploy.url, files: out.files, bytes: out.bytes, stored: out.kept, storeError: globalThis.__uploadStoreError || null });
+        } catch (err) {
+          json(res, err.status || 400, { error: err.message });
         }
-        if (!clean.length) { json(res, 400, { error: 'no usable files in that upload' }); return true; }
-        const heads = new Set(clean.map((f) => f.path.split('/')[0]));
-        const nested = clean.every((f) => f.path.indexOf('/') > 0);
-        if (nested && heads.size === 1) {
-          const head = clean[0].path.split('/')[0];
-          for (const file of clean) file.path = file.path.slice(head.length + 1);
-        }
-        if (!clean.some((f) => /^index\.html?$/i.test(f.path))) { json(res, 400, { error: 'the site needs an index.html at the top level' }); return true; }
-
-        const deployId = rid('d');
-        const dir = path.join(dataDir, 'builds', deployId);
-        fs.mkdirSync(dir, { recursive: true });
-        for (const file of clean) {
-          const target = path.join(dir, file.path);
-          if (!target.startsWith(dir + path.sep)) continue;
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.writeFileSync(target, file.content);
-        }
-        const kept = await putUploadObject(store, deployId, clean);
-        const deploy = {
-          id: deployId, commit: null, message: 'uploaded ' + clean.length + ' files',
-          status: 'live', reason: 'static upload', kind: 'static',
-          startedAt: nowIso(), finishedAt: nowIso(), error: null,
-          url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
-        };
-        for (const other of project.deploys) {
-          if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
-        }
-        project.deploys.unshift(deploy);
-        project.deploys = project.deploys.slice(0, 30);
-        project.activeDeployId = deploy.id;
-        store.save();
-        try { addEvent('deploy_ok', project, 'uploaded ' + clean.length + ' files and went live'); } catch (e) { /* best effort */ }
-        json(res, 201, { deploy: deploy, url: deploy.url, files: clean.length, bytes: total, stored: kept, storeError: globalThis.__uploadStoreError || null });
         return true;
       }
 
