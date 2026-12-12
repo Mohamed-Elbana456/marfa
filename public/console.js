@@ -159,6 +159,7 @@ var STR = {
   buildCmd: ['أمر البناء', 'Build command'],
   startCmd: ['أمر التشغيل', 'Start command'],
   preDeployCmd: ['أمر قبل النشر', 'Pre-deploy command'],
+  workerCmd: ['أمر العامل الخلفي (اختياري)', 'Worker command (optional)'],
   hookTitle: ['لينك النشر (Hook)', 'Deploy hook'],
   hookHint: ['أي حد عنده اللينك ده يقدر يشغّل نشر للمشروع بـ POST، من غير تسجيل دخول.', 'Anyone with this URL can trigger a deploy with a POST, without signing in.'],
   hookNew: ['لينك جديد', 'New URL'],
@@ -1868,6 +1869,7 @@ function projectSettings(id) {
       '<div class="field"><label for="s-build">' + t('buildCmd') + '</label><input id="s-build" class="mono-input" type="text" value="' + esc(p.buildCmd || '') + '"></div>' +
       '<div class="field"><label for="s-start">' + t('startCmd') + '</label><input id="s-start" class="mono-input" type="text" value="' + esc(p.startCmd || '') + '"></div>' +
       '<div class="field"><label for="s-pre">' + t('preDeployCmd') + '</label><input id="s-pre" class="mono-input" type="text" value="' + esc(p.preDeployCmd || '') + '" placeholder="npm run migrate"></div>' +
+      '<div class="field"><label for="s-worker">' + t('workerCmd') + '</label><input id="s-worker" class="mono-input" type="text" value="' + esc(p.workerCmd || '') + '" placeholder="node worker.js"></div>' +
     '</div>' +
     '<div class="field"><label for="s-out">' + t('outDir') + '</label><input id="s-out" class="mono-input" type="text" value="' + esc(p.outDir || '') + '"></div>' +
     '<div class="field"><label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input id="s-restart" type="checkbox"' + (p.autoRestart ? ' checked' : '') + '> ' + t('autoRestart') + '</label></div>' +
@@ -1901,6 +1903,7 @@ function projectSettings(id) {
         buildCmd: el('s-build').value.trim(),
         startCmd: el('s-start').value.trim(),
         preDeployCmd: el('s-pre') ? el('s-pre').value.trim() : '',
+        workerCmd: el('s-worker') ? el('s-worker').value.trim() : '',
         outDir: el('s-out').value.trim(),
         autoRestart: el('s-restart').checked
       }
