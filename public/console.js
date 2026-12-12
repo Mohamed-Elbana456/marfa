@@ -331,6 +331,43 @@ function esc(s) {
   });
 }
 function el(id) { return document.getElementById(id); }
+// The server answers in English; the console shows Arabic. Translate the
+// messages a person actually hits, and leave anything unknown as it came.
+var SERVER_ERRORS_AR = [
+  ['not signed in', 'الجلسة خلصت. اعمل تسجيل دخول تاني.'],
+  ['no such project', 'المشروع ده مش موجود.'],
+  ['no such deploy', 'عملية النشر دي مش موجودة.'],
+  ['this project does not take uploads', 'المشروع ده مش بياخد رفع ملفات.'],
+  ['the upload is larger than 2 MB', 'الملفات أكبر من 2 ميجا.'],
+  ['the archive is larger than 8 MB', 'ملف الـ zip أكبر من 8 ميجا.'],
+  ['the site needs an index.html at the top level', 'الموقع محتاج ملف index.html في أول المجلد.'],
+  ['That is a folder link.', 'ده لينك فولدر. نزّل الفولدر zip وشاركه، وبعدها الصق لينكه.'],
+  ['Paste a Google Drive share link', 'الصق لينك مشاركة من Google Drive، زي https://drive.google.com/file/d/<id>/view'],
+  ['that file is not a website', 'الملف ده مش موقع: شارك zip فيه الموقع أو ملف html واحد.'],
+  ['that file is not shared publicly', 'الملف مش مشارك للعامة: في Drive، مشاركة ← أي حد عنده اللينك ← مشاهد، وبعدها الصق اللينك تاني.'],
+  ['Google Drive answered 404', 'Google Drive مالقهوش الملف ده (404).'],
+  ['too many files, the limit is', 'عدد الملفات أكبر من الحد.'],
+  ['connect a GitHub account first', 'وصّل حساب GitHub الأول من كارت «من GitHub».'],
+  ['GitHub is rate limiting this server', 'GitHub بيحدّ الطلبات من السيرفر دلوقتي: استنى دقيقة وجرب تاني.'],
+  ['not enough memory to build', 'الذاكرة مش كفاية للبناء دلوقتي: استنى التطبيق التاني ينام وجرب تاني.'],
+  ['this is a Go project', 'ده مشروع Go وGo مش متسطّب على السيرفر ده. اللي شغال هنا Node وPython بس.'],
+  ['this is a PHP project', 'ده مشروع PHP وPHP مش متسطّب على السيرفر ده. اللي شغال هنا Node وPython بس.'],
+  ['Enter a GitHub repo', 'اكتب لينك ريبو GitHub، زي https://github.com/owner/repo'],
+  ['Enter a repo link', 'اكتب لينك ريبو GitHub، زي https://github.com/owner/repo'],
+  ['variable names are letters, digits and _', 'أسماء المتغيرات حروف وأرقام و _ بس.'],
+  ['That does not look like a domain', 'ده مش شكل دومين صحيح.'],
+  ['That domain is already on another project', 'الدومين ده متسجل على مشروع تاني.'],
+  ['Schedule must be five fields', 'الجدولة لازم تكون خمس خانات، زي */15 * * * *']
+];
+function serverError(message) {
+  if (lang !== 'ar') return message;
+  var text = String(message || '');
+  for (var i = 0; i < SERVER_ERRORS_AR.length; i += 1) {
+    if (text.indexOf(SERVER_ERRORS_AR[i][0]) === 0 || text.indexOf(SERVER_ERRORS_AR[i][0]) >= 0) return SERVER_ERRORS_AR[i][1];
+  }
+  return text;
+}
+
 function api(path, opts) {
   var o = opts || {};
   var init = { method: o.method || 'GET', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
@@ -340,7 +377,7 @@ function api(path, opts) {
   }).then(function (res) {
     return res.json().catch(function () { return {}; }).then(function (body) {
       if (res.status === 401) { window.location.href = '/'; throw new Error('unauthorized'); }
-      if (!res.ok) { var e = new Error((body && (body.error || body.message)) || ('HTTP ' + res.status)); e.body = body; throw e; }
+      if (!res.ok) { var e = new Error(serverError((body && (body.error || body.message)) || ('HTTP ' + res.status))); e.body = body; throw e; }
       return body;
     });
   });
