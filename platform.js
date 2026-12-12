@@ -31,7 +31,15 @@ const PORT_SPAN = 40;
 const DB_LIMITS = { tables: 8, rows: 500, columns: 12, nameChars: 40, valueChars: 500 };
 const CRON_LIMITS = { perProject: 5, outputChars: 4000, timeoutMs: 60 * 1000, runsKept: 10, nameChars: 40 };
 
-const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024 };
+const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 1024, appBytes: 8 * 1024 * 1024 };
+// A static site is a few small files. An uploaded app brings a whole tree: a
+// server script, its assets and whatever data it ships with. Static uploads
+// keep the small cap so the store cannot grow quietly; apps get the archive
+// cap, and only the owner can upload an app at all.
+function uploadLimitFor(project) {
+  return project && project.startCmd ? UPLOAD_LIMITS.appBytes : UPLOAD_LIMITS.bytes;
+}
+function mbOf(bytes) { return Math.round(bytes / (1024 * 1024)); }
 // Key-value store: small on purpose, it lives inside the same stored document.
 const KV_LIMITS = { keys: 100, valueChars: 4096 };
 // Preview projects: one per pull request, capped so the store cannot grow forever.
@@ -1932,12 +1940,13 @@ module.exports = function createPlatform(opts) {
   async function deployStaticEntries(project, entries, message, actor) {
     let total = 0;
     const clean = [];
+    const cap = uploadLimitFor(project);
     for (const entry of entries) {
       const rel = safeRelative(entry.path);
       if (!rel) continue;
       total += entry.content.length;
-      if (total > UPLOAD_LIMITS.bytes) {
-        const err = new Error('the upload is larger than 2 MB');
+      if (total > cap) {
+        const err = new Error('the upload is larger than ' + mbOf(cap) + ' MB');
         err.status = 413;
         throw err;
       }
@@ -2745,9 +2754,9 @@ module.exports = function createPlatform(opts) {
         // gets the message instead of a dropped connection.
         const declared = Number(req.headers['content-length'] || 0);
         const ctypeHint = String(req.headers['content-type'] || '');
-        const bodyCap = ctypeHint.indexOf('json') >= 0 ? UPLOAD_LIMITS.bytes * 2 : UPLOAD_LIMITS.zipBytes;
+        const bodyCap = ctypeHint.indexOf('json') >= 0 ? uploadLimitFor(project) * 2 : UPLOAD_LIMITS.zipBytes;
         if (declared > bodyCap) {
-          json(res, 413, { error: ctypeHint.indexOf('json') >= 0 ? 'the upload is larger than 2 MB' : 'the archive is larger than 8 MB' });
+          json(res, 413, { error: ctypeHint.indexOf('json') >= 0 ? 'the upload is larger than ' + mbOf(uploadLimitFor(project)) + ' MB' : 'the archive is larger than 8 MB' });
           return true;
         }
         let entries = [];
@@ -2760,7 +2769,7 @@ module.exports = function createPlatform(opts) {
           let body;
           // Base64 turns 2MB of files into about 2.8MB of JSON, so the body cap
           // has to follow the upload limit instead of the default 200KB.
-          try { body = await readBody(req, UPLOAD_LIMITS.bytes * 2); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
+          try { body = await readBody(req, uploadLimitFor(project) * 2); } catch (err) { json(res, 413, { error: 'that upload is too large' }); return true; }
           const files = Array.isArray(body.files) ? body.files : [];
           entries = files.map((f) => ({ path: f.path, content: Buffer.from(String(f.data || ''), 'base64') }));
         }
