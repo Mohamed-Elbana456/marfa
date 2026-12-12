@@ -222,6 +222,18 @@ var STR = {
   anAvg: ['متوسط وقت البناء', 'Avg build time'],
   anWeek: ['آخر 7 أيام', 'Last 7 days'],
   anNoData: ['لسه مفيش نشر يتقاس.', 'No deploys to measure yet.'],
+  trafficTitle: ['حركة الزيارات', 'Traffic'],
+  trafficReq: ['الطلبات', 'Requests'],
+  trafficErr: ['الأخطاء', 'Errors'],
+  trafficRate: ['نسبة النجاح', 'Success rate'],
+  trafficBytes: ['البيانات المرسلة', 'Data served'],
+  trafficProjects: ['مشاريع عليها زيارات', 'Projects with traffic'],
+  trafficTop: ['أكتر صفحة', 'Top page'],
+  trafficProject: ['المشروع', 'Project'],
+  trafficByProject: ['الزيارات لكل مشروع', 'Traffic per project'],
+  trafficEmpty: ['لسه مفيش طلبات متسجلة على مشاريعك. أول ما حد يفتح مشروع الأرقام هتظهر هنا.', 'No requests recorded on your projects yet. Open one and the numbers show up here.'],
+  trafficDays7: ['7 أيام', '7 days'],
+  trafficDays30: ['30 يوم', '30 days'],
 
   seTitle: ['الإعدادات', 'Settings'],
   seSub: ['الحساب واللغة.', 'Account and language.'],
@@ -428,7 +440,7 @@ function duration(a, b) {
 
 /* ---------- state ---------- */
 
-var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null, filter: 'all', sort: 'newest', events: [], logQuery: '' };
+var state = { me: null, projects: [], system: null, view: 'overview', query: '', logsEs: null, filter: 'all', sort: 'newest', events: [], logQuery: '', trafficDays: 7 };
 
 var VIEWS = ['overview', 'projects', 'deployments', 'domains', 'storage', 'analytics', 'activity', 'logs', 'integrations', 'docs', 'status', 'settings'];
 
@@ -727,7 +739,63 @@ function renderAnalytics() {
     '</div>' +
     '<div class="card"><div class="card-h"><h2>' + t('anWeek') + '</h2></div><div class="card-b bars-wrap">' +
       (all.length ? '<div class="bars">' + bars + '</div>' : '<div class="empty-inline">' + t('anNoData') + '</div>') +
-    '</div></div>';
+    '</div></div>' +
+    '<div id="trafficBox"></div>';
+  loadTraffic();
+}
+
+// Real request traffic per day, straight from /api/metrics. Nothing here is
+// estimated: a day with no requests shows as an empty bar, not as a guess.
+function loadTraffic() {
+  var box = el('trafficBox');
+  if (!box) return;
+  var days = state.trafficDays || 7;
+  api('/api/metrics?days=' + days).then(function (m) {
+    if (el('trafficBox')) paintTraffic(m, days);
+  }).catch(function (err) {
+    if (el('trafficBox')) el('trafficBox').innerHTML = '<div class="card"><div class="card-b"><div class="empty-inline">' + esc(err.message) + '</div></div></div>';
+  });
+}
+
+function paintTraffic(m, days) {
+  var box = el('trafficBox');
+  if (!box) return;
+  var max = 1;
+  (m.days || []).forEach(function (d) { if (d.requests > max) max = d.requests; });
+  var bars = (m.days || []).map(function (d) {
+    var dt = new Date(d.day + 'T00:00:00');
+    var label = dt.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short' });
+    var h = d.requests ? Math.max(4, Math.round(d.requests / max * 100)) : 2;
+    var title = d.day + ' · ' + d.requests + ' ' + t('trafficReq') + ' · ' + d.errors + ' ' + t('trafficErr');
+    return '<div class="bar" style="height:' + h + '%" title="' + esc(title) + '"><i style="height:100%"></i><span>' + esc(label) + '</span></div>';
+  }).join('');
+  var totals = m.totals || { requests: 0, errors: 0, bytes: 0, projects: 0 };
+  var rate = totals.requests ? Math.round((totals.requests - totals.errors) / totals.requests * 100) : null;
+  var rows = (m.projects || []).map(function (p) {
+    var top = p.top && p.top[0] ? p.top[0].path : '—';
+    var per = p.requests ? Math.round(p.errors / p.requests * 100) : 0;
+    return '<tr><td>' + esc(p.name) + '</td><td>' + p.requests + '</td><td>' + (p.errors ? p.errors + ' (' + per + '%)' : '0') + '</td><td>' + esc(bytes(p.bytes)) + '</td><td class="mono">' + esc(top) + '</td></tr>';
+  }).join('');
+  var hasTraffic = totals.requests > 0;
+  box.innerHTML =
+    '<div class="card"><div class="card-h"><h2>' + t('trafficTitle') + '</h2>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn ghost sm" id="trDays7"' + (days === 7 ? ' disabled' : '') + '>' + t('trafficDays7') + '</button>' +
+        '<button class="btn ghost sm" id="trDays30"' + (days === 30 ? ' disabled' : '') + '>' + t('trafficDays30') + '</button>' +
+      '</div></div>' +
+      '<div class="card-b">' +
+        '<div class="stats" style="margin:0 0 18px">' +
+          stat(t('trafficReq'), totals.requests, '', true) +
+          stat(t('trafficRate'), rate === null ? '—' : rate + '%', '', true) +
+          stat(t('trafficBytes'), bytes(totals.bytes), '', true) +
+          stat(t('trafficProjects'), totals.projects || 0, '', true) +
+        '</div>' +
+        (hasTraffic ? '<div class="bars-wrap"><div class="bars">' + bars + '</div></div>' : '<div class="empty-inline">' + t('trafficEmpty') + '</div>') +
+      '</div></div>' +
+    (hasTraffic && rows ? '<div class="card"><div class="card-h"><h2>' + t('trafficByProject') + '</h2></div><div class="card-b table-wrap"><table><thead><tr><th>' + t('trafficProject') + '</th><th>' + t('trafficReq') + '</th><th>' + t('trafficErr') + '</th><th>' + t('trafficBytes') + '</th><th>' + t('trafficTop') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' : '');
+  var b7 = el('trDays7'), b30 = el('trDays30');
+  if (b7) b7.onclick = function () { state.trafficDays = 7; loadTraffic(); };
+  if (b30) b30.onclick = function () { state.trafficDays = 30; loadTraffic(); };
 }
 
 function renderLogsView() {
