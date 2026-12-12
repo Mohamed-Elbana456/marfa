@@ -1931,6 +1931,16 @@ module.exports = function createPlatform(opts) {
       return true;
     }
 
+    if (p === '/api/github/disconnect' && method === 'POST') {
+      const email = session.email;
+      if (email && store.data.connections && store.data.connections[email]) {
+        delete store.data.connections[email];
+        store.save();
+      }
+      json(res, 200, { connected: false });
+      return true;
+    }
+
     // His own repos, private ones included, through the token he granted.
     if (p === '/api/github/repos' && method === 'GET') {
       const token = githubTokenFor(session);
