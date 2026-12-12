@@ -973,10 +973,12 @@ const server = http.createServer(async (req, res) => {
     try {
       const existing = await storeGetUser(email);
       if (!existing) return json(res, 404, { error: 'no_such_account' });
+      let moved = 0;
+      try { moved = platformRef.transferProjects(email, OWNER_EMAIL); } catch (err) { console.error(err.message); }
       const gone = await storeDeleteUser(email);
       if (!gone.ok) return json(res, 404, { error: 'no_such_account' });
-      console.log(`accounts: owner deleted ${email}`);
-      return json(res, 200, { deleted: true, email });
+      console.log(`accounts: owner deleted ${email} (${moved} project(s) moved to ${OWNER_EMAIL})`);
+      return json(res, 200, { deleted: true, email, projectsMoved: moved });
     } catch (err) {
       console.error(err.message);
       return json(res, 503, { error: 'storage_unavailable' });
