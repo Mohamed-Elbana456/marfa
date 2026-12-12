@@ -688,6 +688,7 @@ class Runner {
       this.ports.delete(port);
       const crashed = !live.stopping;
       this.bus.append(deploy.id, `process exited (code ${code}, signal ${signal || 'none'})`, crashed ? 'err' : 'sys');
+      try { this.onExit && this.onExit(deploy.id); } catch { /* best effort */ }
       const proj = this.store.data.projects.find((p) => p.id === project.id);
       const dep = proj && proj.deploys.find((d) => d.id === deploy.id);
       if (crashed && dep && proj.activeDeployId === deploy.id) {
@@ -823,6 +824,12 @@ class Engine {
     this.token = token || '';
     this.queue = Promise.resolve();
     this.busy = 0;
+    // A runtime process that exits takes its in-memory log with it; keep the
+    // tail in the store so the log survives the restart too.
+    this.runner.onExit = (deployId) => {
+      const found = this.deployOf(deployId);
+      if (found) this.keepLogTail(found.deploy);
+    };
   }
 
   log(deployId, line, kind) { this.bus.append(deployId, line, kind); }
@@ -1096,6 +1103,7 @@ class Engine {
       try { addEvent('deploy_ok', project, 'deployed ' + String(deploy.commit || '').slice(0, 7) + ' and went live'); } catch (e) { /* best effort */ }
       log(`live at ${deploy.url}`, 'sys');
       log(`build finished in ${Math.round((Date.now() - Date.parse(deploy.startedAt)) / 1000)}s`, 'sys');
+      this.keepLogTail(deploy);
       this.cleanup(project, deploy);
       return deploy;
     } catch (err) {
@@ -1105,8 +1113,21 @@ class Engine {
       deploy.finishedAt = nowIso();
       this.store.save();
       log(`build failed: ${deploy.error}`, 'err');
+      this.keepLogTail(deploy);
       return deploy;
     }
+  }
+
+  // The container disk is not persistent, so the last lines of every deploy go
+  // into the store as well. A restart of MARFA itself then still shows the log.
+  keepLogTail(deploy) {
+    try {
+      const tail = bus.history(deploy.id).slice(-150).map((l) => `${l.t} ${l.line}`);
+      if (!tail.length) return;
+      deploy.logTail = tail;
+      deploy.logTailAt = nowIso();
+      this.store.save();
+    } catch { /* best effort */ }
   }
 
   exec(deploy, cwd, cmd, env, timeoutMs) {
@@ -1495,6 +1516,7 @@ module.exports = function createPlatform(opts) {
       activeDeployId: project.activeDeployId,
       createdAt: project.createdAt,
       deploys: project.deploys.map((d) => ({
+        logLines: Array.isArray(d.logTail) ? d.logTail.length : 0,
         id: d.id, commit: d.commit, message: d.message, status: d.status, reason: d.reason,
         kind: d.kind, startedAt: d.startedAt, finishedAt: d.finishedAt, error: d.error,
         url: d.url, port: d.port, running: runner.running.has(d.id),
@@ -1818,7 +1840,7 @@ module.exports = function createPlatform(opts) {
       if (other.id !== deploy.id && other.status === 'live') other.status = 'superseded';
     }
     project.deploys.unshift(deploy);
-    project.deploys = project.deploys.slice(0, 30);
+    project.deploys = project.deploys.slice(0, 100);
     project.activeDeployId = deploy.id;
     store.save();
     try { addEvent('deploy_ok', project, (message || 'uploaded ' + clean.length + ' files') + ' and went live'); } catch (e) { /* best effort */ }
@@ -2601,8 +2623,14 @@ module.exports = function createPlatform(opts) {
       const sub = depRoute[2] || '';
       if (sub === '/logs') { bus.attach(found.deploy.id, req, res); return true; }
       if (sub === '/log') {
-        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end(bus.history(found.deploy.id).map((l) => `${l.t} ${l.line}`).join('\n'));
+        const lines = bus.history(found.deploy.id).map((l) => `${l.t} ${l.line}`);
+        const body = lines.length ? lines.join('\n') : (found.deploy.logTail || []).join('\n');
+        const name = `${found.project.slug || 'deploy'}-${found.deploy.id}.log`;
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${name}"`,
+        });
+        res.end(body || 'no log lines for this deploy');
         return true;
       }
       if (sub === '/stop' && method === 'POST') {
