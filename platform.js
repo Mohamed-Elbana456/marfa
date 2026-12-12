@@ -1290,6 +1290,12 @@ module.exports = function createPlatform(opts) {
         if (deploy.status === 'live' || deploy.status === 'restarting' || deploy.status === 'starting') {
           deploy.status = 'stopped';
           deploy.error = 'the instance restarted; press Deploy to bring it back';
+        } else if (deploy.status === 'queued' || deploy.status === 'cloning' || deploy.status === 'building') {
+          // A build cannot survive the process that was running it: without this
+          // it sits at "building" forever and the project looks stuck.
+          deploy.status = 'failed';
+          deploy.error = 'the instance restarted while this build was running; press Deploy again';
+          deploy.finishedAt = nowIso();
         }
       }
     }
