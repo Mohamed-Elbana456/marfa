@@ -1579,7 +1579,7 @@ module.exports = function createPlatform(opts) {
       try {
         child = spawn('/bin/sh', ['-c', cron.command], {
           cwd: dir,
-          env: Object.assign({}, process.env, project.env || {}),
+          env: Object.assign(childBaseEnv(), project.env || {}),
         });
       } catch (err) {
         keep('could not start: ' + String(err.message).slice(0, 200));
