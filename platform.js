@@ -840,6 +840,20 @@ class Engine {
       fs.rmSync(tarFile, { force: true });
       fs.rmSync(plainTar, { force: true });
       log(`unpacked ${files} files`, 'out');
+
+      // Say what this server actually has instead of failing on a missing binary.
+      if (fs.existsSync(path.join(dir, 'go.mod'))) {
+        throw new Error('this is a Go project and Go is not installed on this server. It runs Node and Python only, so nothing was deployed. Use a Node or Python project, or run Go somewhere that has the toolchain.');
+      }
+      let phpEntry = fs.existsSync(path.join(dir, 'composer.json'));
+      if (!phpEntry) {
+        try {
+          phpEntry = fs.readdirSync(dir).some((f) => /\.php$/i.test(f));
+        } catch { /* unreadable directory is handled later */ }
+      }
+      if (phpEntry) {
+        throw new Error('this is a PHP project and PHP is not installed on this server. It runs Node and Python only, so nothing was deployed.');
+      }
       this.store.save();
 
       // ----- detect what kind of app this is -----
