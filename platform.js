@@ -37,7 +37,8 @@ const UPLOAD_LIMITS = { files: 60, bytes: 2 * 1024 * 1024, zipBytes: 8 * 1024 * 
 // keep the small cap so the store cannot grow quietly; apps get the archive
 // cap, and only the owner can upload an app at all.
 function uploadLimitFor(project) {
-  return project && project.startCmd ? UPLOAD_LIMITS.appBytes : UPLOAD_LIMITS.bytes;
+  const runsCode = Boolean(project && (project.startCmd || project.runFile));
+  return runsCode ? UPLOAD_LIMITS.appBytes : UPLOAD_LIMITS.bytes;
 }
 function mbOf(bytes) { return Math.round(bytes / (1024 * 1024)); }
 // Key-value store: small on purpose, it lives inside the same stored document.
@@ -732,7 +733,14 @@ class Runner {
     }
     const port = await this.freePort();
     const appDir = deploy.appDir;
-    const cmd = deploy.startCmd || 'npm start';
+    // A project may bring its own compiled binary: Go, Rust, anything static for
+    // linux/amd64. Uploaded files land as plain data, so the run file is made
+    // executable here before the shell is asked to start it.
+    if (deploy.runFile) {
+      const bin = path.join(appDir, deploy.runFile);
+      try { fs.chmodSync(bin, 0o755); } catch (e) { throw new Error('the run file "' + deploy.runFile + '" is not in the build'); }
+    }
+    const cmd = deploy.startCmd || (deploy.runFile ? './' + deploy.runFile : 'npm start');
     const childEnv = { ...childBaseEnv(), ...env, PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production' };
     delete childEnv.MARFA_ADMIN;
     const child = spawn('/bin/sh', ['-lc', cmd], {
@@ -1051,6 +1059,7 @@ class Engine {
 
       deploy.buildCmd = buildCmd;
       deploy.startCmd = startCmd;
+      deploy.runFile = project.runFile || '';
       deploy.workerCmd = project.workerCmd || '';
 
       const env = { ...project.env };
@@ -1145,13 +1154,13 @@ class Engine {
         throw new Error(`output directory "${outDir}" does not exist after the build`);
       }
 
-      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.preDeployCmd) || Boolean(project.workerCmd) || fs.existsSync(path.join(dir, 'Procfile'));
+      const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.runFile) || Boolean(project.preDeployCmd) || Boolean(project.workerCmd) || fs.existsSync(path.join(dir, 'Procfile'));
       const actor = String((opts && opts.actor) || '').toLowerCase();
       if (needsRuntime && !execAllowedFor(this.store, project.owner) && !execAllowedFor(this.store, actor)) {
         throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
       }
 
-      const isNode = Boolean(startCmd) && (project.kind !== 'static');
+      const isNode = (Boolean(startCmd) || Boolean(project.runFile)) && (project.kind !== 'static');
       const staticReady = outDir !== null && fs.existsSync(path.join(dir, outDir, 'index.html'));
 
       if (!isNode && !staticReady) {
@@ -1600,6 +1609,7 @@ module.exports = function createPlatform(opts) {
       kind: project.kind || 'auto',
       buildCmd: project.buildCmd || '',
       startCmd: project.startCmd || '',
+      runFile: project.runFile || '',
       preDeployCmd: project.preDeployCmd || '',
       workerCmd: project.workerCmd || '',
       hookUrl: project.hookSecret ? `/api/hooks/deploy/${project.id}/${project.hookSecret}` : '',
@@ -1965,7 +1975,7 @@ module.exports = function createPlatform(opts) {
     }
     // An upload with a start command is an app, not a static site: it brings its
     // own entry point and serves its own index.html.
-    const runs = Boolean(project.startCmd);
+    const runs = Boolean(project.startCmd || project.runFile);
     if (!runs && !clean.some((f) => /^index\.html?$/i.test(f.path))) {
       const err = new Error('the site needs an index.html at the top level');
       err.status = 400;
@@ -1991,7 +2001,7 @@ module.exports = function createPlatform(opts) {
       status: 'live', reason: runs ? 'uploaded app' : 'static upload', kind: runs ? 'node' : 'static',
       startedAt: nowIso(), finishedAt: nowIso(), error: null,
       url: '/p/' + project.slug + '/', port: null, outDir: '', remote: kept,
-      startCmd: runs ? project.startCmd : '', appDir: runs ? dir : '',
+      startCmd: runs ? project.startCmd : '', runFile: runs ? (project.runFile || '') : '', appDir: runs ? dir : '',
     };
     if (runs) {
       deploy.status = 'starting';
@@ -3031,7 +3041,7 @@ module.exports = function createPlatform(opts) {
       if (sub === '/settings' && method === 'POST') {
         let body;
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
-        for (const field of ['branch', 'buildCmd', 'startCmd', 'preDeployCmd', 'workerCmd', 'outDir', 'name']) {
+        for (const field of ['branch', 'buildCmd', 'startCmd', 'runFile', 'preDeployCmd', 'workerCmd', 'outDir', 'name']) {
           if (typeof body[field] === 'string') project[field] = body[field].slice(0, 200);
         }
         if (body.kind === 'static' || body.kind === 'node' || body.kind === 'auto') project.kind = body.kind;
@@ -3106,7 +3116,7 @@ module.exports = function createPlatform(opts) {
       let rec = runner.running.get(deploy.id);
       if (!rec && (deploy.status === 'asleep' || deploy.status === 'stopped' || deploy.status === 'crashed')) {
         const appDir = path.join(dataDir, 'builds', deploy.id);
-        if (fs.existsSync(appDir) && deploy.startCmd) {
+        if (fs.existsSync(appDir) && (deploy.startCmd || deploy.runFile)) {
           try {
             deploy.status = 'starting';
             store.save();
