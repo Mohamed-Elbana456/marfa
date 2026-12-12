@@ -1090,7 +1090,8 @@ class Engine {
       }
 
       const needsRuntime = Boolean(startCmd) || Boolean(pkg) || Boolean(project.preDeployCmd) || fs.existsSync(path.join(dir, 'Procfile'));
-      if (needsRuntime && !execAllowedFor(this.store, project.owner)) {
+      const actor = String((opts && opts.actor) || '').toLowerCase();
+      if (needsRuntime && !execAllowedFor(this.store, project.owner) && !execAllowedFor(this.store, actor)) {
         throw new Error('الحساب ده مسموح له ينشر مواقع ثابتة بس. المشاريع اللي بتشغّل كود — سيرفر أو أمر بناء — للمالك بس دلوقتي، لأنها بتشتغل على نفس السيرفر ومفيش عزل حقيقي. لو محتاجها، اطلب من صاحب المنصة يضيف حسابك في قايمة المسموح لهم.');
       }
 
@@ -2010,7 +2011,7 @@ module.exports = function createPlatform(opts) {
         json(res, 404, { error: 'no such project' });
         return true;
       }
-      const deploy = engine.startAsync(project, { reason: 'token deploy from ' + token.name });
+      const deploy = engine.startAsync(project, { reason: 'token deploy from ' + token.name, actor: token.email || '' });
       json(res, 202, { deployId: deploy.id, status: deploy.status, project: project.slug });
       return true;
     }
@@ -2048,7 +2049,7 @@ module.exports = function createPlatform(opts) {
         json(res, 404, { error: 'no such hook' });
         return true;
       }
-      const deploy = engine.startAsync(hookProject, { reason: 'deploy hook' });
+      const deploy = engine.startAsync(hookProject, { reason: 'deploy hook', actor: hookProject.owner || '' });
       json(res, 202, { deployId: deploy.id, status: deploy.status, project: hookProject.slug });
       return true;
     }
@@ -2505,7 +2506,7 @@ module.exports = function createPlatform(opts) {
       store.data.projects.unshift(project);
       store.save();
       try { addEvent('project_created', project, 'created ' + project.name + ' from ' + project.repo.replace('https://github.com/', '')); } catch (e) { /* best effort */ }
-      const deploy = engine.startAsync(project, { reason: 'first deploy' });
+      const deploy = engine.startAsync(project, { reason: 'first deploy', actor: session.email || '' });
       json(res, 201, { project: projectView(project), deployId: deploy.id, status: deploy.status });
       return true;
     }
@@ -2737,7 +2738,7 @@ module.exports = function createPlatform(opts) {
           return true;
         }
         try { addEvent('deploy_start', project, body.reason || 'deploy pressed by hand'); } catch (e) { /* best effort */ }
-        const deploy = engine.startAsync(project, { reason: body.reason || 'manual deploy' });
+        const deploy = engine.startAsync(project, { reason: body.reason || 'manual deploy', actor: session.email || '' });
         json(res, 200, { deployId: deploy.id, status: deploy.status });
         return true;
       }
@@ -2749,7 +2750,7 @@ module.exports = function createPlatform(opts) {
         if (!target) { json(res, 404, { error: 'no such deploy' }); return true; }
         if (!target.commit) { json(res, 400, { error: 'that deploy has no commit recorded' }); return true; }
         try { addEvent('rollback', project, 'rolled back to ' + String(target.commit).slice(0, 7)); } catch (e) { /* best effort */ }
-        const deploy = engine.startAsync(project, { commit: target.commit, message: target.message, reason: `rollback to ${target.commit.slice(0, 7)}` });
+        const deploy = engine.startAsync(project, { commit: target.commit, message: target.message, reason: `rollback to ${target.commit.slice(0, 7)}`, actor: session.email || '' });
         json(res, 200, { deployId: deploy.id, status: deploy.status });
         return true;
       }
