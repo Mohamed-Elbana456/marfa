@@ -284,6 +284,9 @@ var STR = {
   upLimits: ['الحدود: {f} ملف، {b} للمجلد، و{zl} لأرشيف الـ zip. لازم index.html في الأصل.', 'Limits: {f} files, {b} per folder, {zl} for a zip. index.html is required at the top level.'],
   upNeedIndex: ['الملفات لازم يكون فيها index.html في الأصل.', 'The files need an index.html at the top level.'],
   upDone: ['الموقع اتنشر.', 'The site is live.'],
+  upDrive: ['أو استورد من Google Drive', 'Or import from Google Drive'],
+  upDriveHint: ['اللينك لازم يكون مشارك: Anyone with the link. zip فيه index.html أو ملف html واحد.', 'The link must be shared with anyone who has it: a zip with index.html, or a single html file.'],
+  upDriveGo: ['استورد', 'Import'],
   upEmpty: ['لسه مرفعتش حاجة. ارفع أول نسخة.', 'Nothing uploaded yet. Send the first version.'],
   upHistory: ['النسخ المرفوعة', 'Uploaded versions'],
 };
@@ -1518,6 +1521,15 @@ function uploadSettings(id) {
       '<input id="up-zip-input" type="file" accept=".zip,application/zip" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" aria-label="zip">' +
       '<div class="msg" id="up-msg" style="margin-top:12px"></div>' +
     '</div>' +
+    '<div class="card" style="padding:14px;margin-bottom:14px">' +
+      '<label for="up-drive">' + t('upDrive') + '</label>' +
+      '<div class="hint" style="margin:4px 0 8px">' + t('upDriveHint') + '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<input id="up-drive" class="mono-input" type="text" placeholder="https://drive.google.com/file/d/..." autocomplete="off" spellcheck="false" style="flex:1;min-width:220px">' +
+        '<button class="btn sm" id="up-drive-go">' + t('upDriveGo') + '</button>' +
+      '</div>' +
+      '<div class="msg" id="up-drive-msg" style="margin-top:8px"></div>' +
+    '</div>' +
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       '<button class="btn primary sm" id="up-send" disabled>' + t('upSend') + '</button>' +
       '<span class="note" id="up-chosen"></span>' +
@@ -1532,6 +1544,35 @@ function uploadSettings(id) {
       }).join('') : '<div class="empty-inline">' + t('upEmpty') + '</div>') +
     '</div></div>';
   openDrawer(p.name + ' · ' + t('upKind'), html);
+
+  if (el('up-drive-go')) {
+    el('up-drive-go').addEventListener('click', function () {
+      var link = el('up-drive').value.trim();
+      var box = el('up-drive-msg');
+      var go = el('up-drive-go');
+      box.className = 'msg';
+      box.textContent = '';
+      if (!link) { box.className = 'msg err'; box.textContent = t('upDriveHint'); return; }
+      go.disabled = true;
+      go.textContent = t('loading');
+      api('/api/drive', { method: 'POST', body: { projectId: id, link: link } })
+        .then(function (res) {
+          go.disabled = false;
+          go.textContent = t('upDriveGo');
+          toast(t('createOk'));
+          return load().then(function () {
+            uploadSettings(id);
+            if (res && res.url) window.open(absolute(res.url), '_blank', 'noopener');
+          });
+        })
+        .catch(function (err) {
+          go.disabled = false;
+          go.textContent = t('upDriveGo');
+          box.className = 'msg err';
+          box.textContent = (err && err.message) || t('err');
+        });
+    });
+  }
 
   var picked = [];
   var zone = el('up-zone');
