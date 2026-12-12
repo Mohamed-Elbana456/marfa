@@ -158,6 +158,11 @@ var STR = {
   advanced: ['إعدادات البناء (اختياري)', 'Build settings (optional)'],
   buildCmd: ['أمر البناء', 'Build command'],
   startCmd: ['أمر التشغيل', 'Start command'],
+  preDeployCmd: ['أمر قبل النشر', 'Pre-deploy command'],
+  hookTitle: ['لينك النشر (Hook)', 'Deploy hook'],
+  hookHint: ['أي حد عنده اللينك ده يقدر يشغّل نشر للمشروع بـ POST، من غير تسجيل دخول.', 'Anyone with this URL can trigger a deploy with a POST, without signing in.'],
+  hookNew: ['لينك جديد', 'New URL'],
+  copy: ['انسخ', 'Copy'],
   outDir: ['مجلد المخرجات', 'Output directory'],
   create: ['انشر', 'Deploy'],
   creating: ['بننشر…', 'Deploying…'],
@@ -1862,6 +1867,7 @@ function projectSettings(id) {
     '<div class="grid-2">' +
       '<div class="field"><label for="s-build">' + t('buildCmd') + '</label><input id="s-build" class="mono-input" type="text" value="' + esc(p.buildCmd || '') + '"></div>' +
       '<div class="field"><label for="s-start">' + t('startCmd') + '</label><input id="s-start" class="mono-input" type="text" value="' + esc(p.startCmd || '') + '"></div>' +
+      '<div class="field"><label for="s-pre">' + t('preDeployCmd') + '</label><input id="s-pre" class="mono-input" type="text" value="' + esc(p.preDeployCmd || '') + '" placeholder="npm run migrate"></div>' +
     '</div>' +
     '<div class="field"><label for="s-out">' + t('outDir') + '</label><input id="s-out" class="mono-input" type="text" value="' + esc(p.outDir || '') + '"></div>' +
     '<div class="field"><label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input id="s-restart" type="checkbox"' + (p.autoRestart ? ' checked' : '') + '> ' + t('autoRestart') + '</label></div>' +
@@ -1874,7 +1880,13 @@ function projectSettings(id) {
         '<input id="env-k" class="mono-input" type="text" placeholder="' + t('envKey') + '" autocomplete="off" spellcheck="false">' +
         '<input id="env-v" class="mono-input" type="text" placeholder="' + t('envValue') + '" autocomplete="off" spellcheck="false">' +
       '</div><div style="margin-top:10px"><button class="btn ghost sm" id="env-add">' + t('add') + '</button></div>' +
-      '<div class="msg" id="env-msg"></div></div></div>';
+      '<div class="msg" id="env-msg"></div></div>' +
+    '<div class="card" style="margin-top:20px"><div class="card-h"><h2>' + t('hookTitle') + '</h2></div>' +
+      '<div class="card-b"><div class="field"><input id="hook-url" class="mono-input ltr" type="text" readonly value="' + esc(p.hookUrl || '') + '"></div>' +
+      '<p class="note">' + t('hookHint') + '</p>' +
+      '<div style="display:flex;gap:8px"><button class="btn ghost sm" id="hook-copy">' + t('copy') + '</button>' +
+      '<button class="btn ghost sm" id="hook-new">' + t('hookNew') + '</button></div>' +
+      '<div class="msg" id="hook-msg"></div></div></div>';
   openDrawer(p.name + ' · ' + t('pSettings'), html);
   wireDomains(id);
 
@@ -1888,6 +1900,7 @@ function projectSettings(id) {
         kind: el('s-kind').value,
         buildCmd: el('s-build').value.trim(),
         startCmd: el('s-start').value.trim(),
+        preDeployCmd: el('s-pre') ? el('s-pre').value.trim() : '',
         outDir: el('s-out').value.trim(),
         autoRestart: el('s-restart').checked
       }
@@ -1895,6 +1908,22 @@ function projectSettings(id) {
       .catch(function (e) { msg.className = 'msg err'; msg.textContent = (e && e.message) || t('err'); });
   });
   el('s-del').addEventListener('click', function () { closeDrawer(); confirmDelete(id); });
+  function makeHook(regenerate) {
+    api('/api/projects/' + id + '/hook', { method: 'POST', body: regenerate ? { regenerate: true } : {} })
+      .then(function (res) {
+        if (el('hook-url')) el('hook-url').value = res.hookUrl || '';
+        var m = el('hook-msg'); if (m) { m.className = 'msg ok'; m.textContent = t('saved'); }
+        return load();
+      })
+      .catch(function (e) { var m = el('hook-msg'); if (m) { m.className = 'msg err'; m.textContent = (e && e.message) || t('err'); } });
+  }
+  if (el('hook-copy')) el('hook-copy').addEventListener('click', function () {
+    var input = el('hook-url');
+    if (!input.value) { makeHook(false); return; }
+    input.select();
+    try { document.execCommand('copy'); toast(t('saved')); } catch (e) { /* select is enough */ }
+  });
+  if (el('hook-new')) el('hook-new').addEventListener('click', function () { makeHook(true); });
   el('env-add').addEventListener('click', function () {
     var k = el('env-k').value.trim(), v = el('env-v').value;
     var msg = el('env-msg');
