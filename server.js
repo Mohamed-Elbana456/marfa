@@ -232,6 +232,22 @@ async function storeSaveUser(user) {
   return user;
 }
 
+async function storeDeleteUser(email) {
+  if (!USE_SUPABASE) {
+    if (!fileStore.users[email]) return { ok: false, reason: 'missing' };
+    delete fileStore.users[email];
+    saveFileStore();
+    return { ok: true };
+  }
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?email=eq.${encodeURIComponent(email)}`, {
+    method: 'DELETE',
+    headers: supabaseHeaders({ Prefer: 'return=representation' }),
+  });
+  if (!res.ok) throw new Error(`accounts: delete failed (${res.status})`);
+  const rows = await res.json().catch(() => []);
+  return { ok: Array.isArray(rows) ? rows.length > 0 : true };
+}
+
 async function storeListUsers() {
   if (!USE_SUPABASE) {
     return Object.values(fileStore.users).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -940,6 +956,27 @@ const server = http.createServer(async (req, res) => {
           };
         }),
       });
+    } catch (err) {
+      console.error(err.message);
+      return json(res, 503, { error: 'storage_unavailable' });
+    }
+  }
+  if (p === '/api/admin/delete-account') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' });
+    const session = getSession(req);
+    if (!isOwner(session) || !(await sessionStillValid(session))) return json(res, 401, { error: 'not_allowed' });
+    let body;
+    try { body = await readJsonBody(req); } catch (err) { return json(res, 400, { error: 'invalid_body' }); }
+    const email = normalizeEmail(body.email);
+    if (!validEmail(email)) return json(res, 400, { error: 'invalid_email' });
+    if (email === OWNER_EMAIL) return json(res, 400, { error: 'cannot_delete_owner' });
+    try {
+      const existing = await storeGetUser(email);
+      if (!existing) return json(res, 404, { error: 'no_such_account' });
+      const gone = await storeDeleteUser(email);
+      if (!gone.ok) return json(res, 404, { error: 'no_such_account' });
+      console.log(`accounts: owner deleted ${email}`);
+      return json(res, 200, { deleted: true, email });
     } catch (err) {
       console.error(err.message);
       return json(res, 503, { error: 'storage_unavailable' });
