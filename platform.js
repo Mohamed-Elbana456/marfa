@@ -345,6 +345,7 @@ function detectPackageManager(dir, pkg) {
   const declared = pkg && typeof pkg.packageManager === 'string'
     ? String(pkg.packageManager).split('@')[0].trim().toLowerCase() : '';
   const has = (file) => fs.existsSync(path.join(dir, file));
+  if (declared === 'bun' || has('bun.lockb') || has('bun.lock')) return 'bun';
   if (declared === 'pnpm' || has('pnpm-lock.yaml')) return 'pnpm';
   if (declared === 'yarn' || has('yarn.lock')) return 'yarn';
   return 'npm';
@@ -969,10 +970,16 @@ class Engine {
       deploy.startCmd = startCmd;
 
       const env = { ...project.env };
+      // bun is installed on this image but its directory is not on PATH, and a
+      // repo whose start script calls bun dies with exit 127 without it.
+      const bunBin = path.join(process.env.HOME || '/home/render', '.bun', 'bin');
+      if (fs.existsSync(bunBin)) {
+        env.PATH = `${bunBin}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
+      }
       if (pkg) {
         deploy.status = 'building';
         this.store.save();
-        if (packageManager !== 'npm') {
+        if (packageManager === 'pnpm' || packageManager === 'yarn') {
           // The image ships node and npm only. A repo that declares pnpm or yarn
           // (and any build tool that shells out to it) dies with exit 127, so put
           // the manager in the build directory and first on PATH for every child.
@@ -981,7 +988,9 @@ class Engine {
           env.PATH = `${path.join(dir, '.marfa-pm', 'node_modules', '.bin')}:${process.env.PATH || '/usr/local/bin:/usr/bin:/bin'}`;
         }
         const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
-        const install = packageManager === 'pnpm'
+        const install = packageManager === 'bun'
+          ? 'bun install --no-progress'
+          : packageManager === 'pnpm'
           ? 'pnpm install --no-frozen-lockfile --reporter=append-only --dangerously-allow-all-builds --store-dir .pnpm-store'
           : packageManager === 'yarn'
             ? 'yarn install --production=false --non-interactive'
