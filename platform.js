@@ -1499,6 +1499,7 @@ module.exports = function createPlatform(opts) {
         kind: d.kind, startedAt: d.startedAt, finishedAt: d.finishedAt, error: d.error,
         url: d.url, port: d.port, running: runner.running.has(d.id),
       })),
+      owner: project.owner || '',
       url: project.slug ? `/p/${project.slug}/` : null,
       running: project.deploys.some((d) => runner.running.has(d.id)),
       domains: project.domains || [],
@@ -1583,6 +1584,21 @@ module.exports = function createPlatform(opts) {
   }
   const cronTimer = setInterval(cronTick, 20000);
   if (cronTimer.unref) cronTimer.unref();
+
+  // When an owner deletes an account, its projects move to the owner instead of
+  // being stranded under an address that no longer exists.
+  function transferProjects(fromEmail, toEmail) {
+    ensureShape();
+    const from = String(fromEmail || '').toLowerCase();
+    const to = String(toEmail || '').toLowerCase();
+    if (!from || !to) return 0;
+    let moved = 0;
+    for (const p of store.data.projects) {
+      if (String(p.owner || '').toLowerCase() === from) { p.owner = to; moved += 1; }
+    }
+    if (moved) store.save();
+    return moved;
+  }
 
   function ensureShape() {
     store.data.events = store.data.events || [];
@@ -2678,6 +2694,7 @@ module.exports = function createPlatform(opts) {
     systemView,
     setGithubToken,
     getGithubToken,
+    transferProjects,
     stopAll: async () => {
       for (const id of [...runner.running.keys()]) await runner.stop(id, 'shutdown');
     },
