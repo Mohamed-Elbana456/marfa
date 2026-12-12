@@ -86,7 +86,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // Every project belongs to the account that created it. This one account keeps
 // the platform view: it sees every project and can act on all of them.
-const OWNER_EMAIL = 'mohamedelbana100500@gmail.com';
+const OWNER_EMAIL = String(process.env.MARFA_OWNER_EMAIL || 'mohamedelbana100500@gmail.com').toLowerCase();
 
 function dayKey(d) {
   const x = d || new Date();
@@ -1963,10 +1963,9 @@ module.exports = function createPlatform(opts) {
     }
 
     // A page served from /p/<slug>/ that calls absolute /api/... paths is
-    // talking to its own app, not to MARFA. Only applies when there is no
-    // MARFA session, so the console and the owner view keep working.
-    const bareSession = getSession(req);
-    if (!bareSession) {
+    // talking to its own app, not to MARFA. The page it came from decides, so
+    // this holds whether or not the visitor happens to be signed in to MARFA.
+    {
       const ref = String(req.headers.referer || '');
       const refSlug = (ref.match(/\/p\/([a-z0-9-]+)(?:\/|$)/) || [])[1];
       if (refSlug) {
@@ -1980,7 +1979,7 @@ module.exports = function createPlatform(opts) {
       }
     }
 
-    const session = bareSession;
+    const session = getSession(req);
     if (!session) { json(res, 401, { error: 'not signed in' }); return true; }
     const method = req.method || 'GET';
     ensureShape();
