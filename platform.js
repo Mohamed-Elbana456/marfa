@@ -83,6 +83,10 @@ function safeRelative(input) {
 
 const EVENT_LIMIT = 200;
 
+// Every project belongs to the account that created it. This one account keeps
+// the platform view: it sees every project and can act on all of them.
+const OWNER_EMAIL = 'mohamedelbana100500@gmail.com';
+
 function dayKey(d) {
   const x = d || new Date();
   return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
@@ -1498,6 +1502,13 @@ module.exports = function createPlatform(opts) {
     store.data.feedback = store.data.feedback || [];
     store.data.tokens = store.data.tokens || [];
     store.data.metrics = store.data.metrics || {};
+    store.data.projects = store.data.projects || [];
+    // Projects made before ownership existed belong to the platform account.
+    let claimed = false;
+    for (const p of store.data.projects) {
+      if (!p.owner) { p.owner = OWNER_EMAIL; claimed = true; }
+    }
+    if (claimed) store.save();
   }
   ensureShape();
 
@@ -1833,6 +1844,11 @@ module.exports = function createPlatform(opts) {
       try { body = await readBody(req); } catch (e) { body = {}; }
       const project = token.projectId ? engine.project(token.projectId) : (body.projectId ? engine.project(body.projectId) : null);
       if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      const tokenEmail = String(token.email || '').toLowerCase();
+      if (tokenEmail && tokenEmail !== OWNER_EMAIL && String(project.owner || '').toLowerCase() !== tokenEmail) {
+        json(res, 404, { error: 'no such project' });
+        return true;
+      }
       const deploy = engine.startAsync(project, { reason: 'token deploy from ' + token.name });
       json(res, 202, { deployId: deploy.id, status: deploy.status, project: project.slug });
       return true;
@@ -1848,10 +1864,18 @@ module.exports = function createPlatform(opts) {
     const session = getSession(req);
     if (!session) { json(res, 401, { error: 'not signed in' }); return true; }
     const method = req.method || 'GET';
+    ensureShape();
+
+    // Everything below is scoped to the signed-in account.
+    const meEmail = String(session.email || '').toLowerCase();
+    const isOwnerAccount = meEmail === OWNER_EMAIL;
+    const canSeeProject = (project) => Boolean(project)
+      && (isOwnerAccount || String(project.owner || '').toLowerCase() === meEmail);
+    const denyProject = () => json(res, 404, { error: 'no such project' });
 
     if (p === '/api/platform' && method === 'GET') {
       json(res, 200, {
-        projects: store.data.projects.map(projectView),
+        projects: store.data.projects.filter(canSeeProject).map(projectView),
         system: systemView(),
         user: { email: session.email, name: session.name },
       });
@@ -1862,7 +1886,13 @@ module.exports = function createPlatform(opts) {
 
     if (p === '/api/events' && method === 'GET') {
       ensureShape();
-      json(res, 200, { events: store.data.events.slice(0, 200) });
+      const byId = new Map(store.data.projects.map((x) => [x.id, x]));
+      const visible = store.data.events.filter((e) => {
+        if (!e.projectId) return isOwnerAccount;
+        const owner = byId.get(e.projectId);
+        return owner ? canSeeProject(owner) : isOwnerAccount;
+      });
+      json(res, 200, { events: visible.slice(0, 200) });
       return true;
     }
 
@@ -1882,7 +1912,8 @@ module.exports = function createPlatform(opts) {
     if (p === '/api/tokens') {
       ensureShape();
       if (method === 'GET') {
-        json(res, 200, { tokens: store.data.tokens.map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt || null })) });
+        const mine = store.data.tokens.filter((t) => isOwnerAccount || !t.email || String(t.email).toLowerCase() === meEmail);
+        json(res, 200, { tokens: mine.map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt || null })) });
         return true;
       }
       if (method === 'POST') {
@@ -1890,7 +1921,7 @@ module.exports = function createPlatform(opts) {
         try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
         const name = String(body.name || '').trim().slice(0, 40) || 'token';
         const raw = 'marfa_' + crypto.randomBytes(24).toString('hex');
-        const token = { id: rid('k'), name, hash: hashToken(raw), createdAt: nowIso(), lastUsedAt: null };
+        const token = { id: rid('k'), name, hash: hashToken(raw), createdAt: nowIso(), lastUsedAt: null, email: session.email || '' };
         store.data.tokens.unshift(token);
         store.save();
         json(res, 201, { token: raw, id: token.id, name });
@@ -1901,6 +1932,11 @@ module.exports = function createPlatform(opts) {
       let body;
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
       ensureShape();
+      const doomed = store.data.tokens.find((t) => t.id === body.id);
+      if (!doomed || (!isOwnerAccount && String(doomed.email || '').toLowerCase() !== meEmail)) {
+        json(res, 404, { error: 'no such token' });
+        return true;
+      }
       store.data.tokens = store.data.tokens.filter((t) => t.id !== body.id);
       store.save();
       json(res, 200, { deleted: true });
@@ -1910,7 +1946,7 @@ module.exports = function createPlatform(opts) {
     const metricsRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/metrics$/);
     if (metricsRoute && method === 'GET') {
       const project = engine.project(metricsRoute[1]);
-      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (!canSeeProject(project)) { denyProject(); return true; }
       const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days') || 7)));
       const from = new Date(Date.now() - (days - 1) * 86400000);
       json(res, 200, metricsFor(project.id, dayKey(from), dayKey(new Date())));
@@ -2049,7 +2085,7 @@ module.exports = function createPlatform(opts) {
       let body;
       try { body = await readBody(req); } catch (err) { json(res, 400, { error: err.message }); return true; }
       const project = engine.project(body.projectId);
-      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (!canSeeProject(project)) { denyProject(); return true; }
       if (project.kind !== 'upload') { json(res, 400, { error: 'this project does not take uploads' }); return true; }
       const parsed = driveFileId(body.link);
       if (!parsed) { json(res, 400, { error: 'Paste a Google Drive share link, like https://drive.google.com/file/d/<id>/view' }); return true; }
@@ -2150,6 +2186,7 @@ module.exports = function createPlatform(opts) {
     const dataRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)\/(db|crons|domains|upload)(?:\/([a-z]+))?$/);
     if (dataRoute) {
       const project = engine.project(dataRoute[1]);
+      if (!canSeeProject(project)) { denyProject(); return true; }
       if (!project) { json(res, 404, { error: 'no such project' }); return true; }
       const area = dataRoute[2];
       const action = dataRoute[3] || '';
@@ -2348,7 +2385,7 @@ module.exports = function createPlatform(opts) {
     const projRoute = p.match(/^\/api\/projects\/(p_[a-f0-9]+)(\/[a-z]+)?$/);
     if (projRoute) {
       const project = engine.project(projRoute[1]);
-      if (!project) { json(res, 404, { error: 'no such project' }); return true; }
+      if (!canSeeProject(project)) { denyProject(); return true; }
       const sub = projRoute[2] || '';
 
       if (!sub && method === 'GET') { json(res, 200, { project: projectView(project) }); return true; }
@@ -2424,7 +2461,7 @@ module.exports = function createPlatform(opts) {
     const depRoute = p.match(/^\/api\/deploys\/(d_[a-f0-9]+)(\/[a-z]+)?$/);
     if (depRoute) {
       const found = engine.deployOf(depRoute[1]);
-      if (!found) { json(res, 404, { error: 'no such deploy' }); return true; }
+      if (!found || !canSeeProject(found.project)) { json(res, 404, { error: 'no such deploy' }); return true; }
       const sub = depRoute[2] || '';
       if (sub === '/logs') { bus.attach(found.deploy.id, req, res); return true; }
       if (sub === '/log') {
