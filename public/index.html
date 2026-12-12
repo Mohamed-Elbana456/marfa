@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0A0A0A">
 <meta property="og:type" content="website">
 <meta property="og:title" content="مرفأ — استضافة للتطبيقات من غير كارت">
-<meta property="og:description" content="اربط GitHub، وكل push بيطلع لايف بـ HTTPS. أي حاجة بتشتغل في حاوية بتشتغل هنا.">
+<meta property="og:description" content="اربط GitHub، وكل push بيطلع لايف بـ HTTPS. Node وPython والمواقع الثابتة شغالة هنا دلوقتي.">
 <meta property="og:locale" content="ar_EG">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A0A0A'/%3E%3Cpath d='M18 34l14-13 14 13M18 47l14-13 14 13' stroke='%237C3AED' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -203,9 +203,9 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px}
     <div class="wrap hero-grid">
       <div>
         <h1 data-en="Ship your site <span class='grad'>with no card</span>.<br><span class='dim'>No waiting.</span>">ارفع موقعك <span class="grad">من غير فيزا</span>.<br><span class="dim">ولا كارت. ولا انتظار.</span></h1>
-        <p class="hero-sub" data-en="MARFA is a hosting platform: you connect a GitHub repo, and every push builds and goes live over HTTPS automatically. Node, Python, and static sites run here today; Go and PHP are not installed on this server yet, and the build says so instead of failing silently.">
+        <p class="hero-sub" data-en="MARFA is a hosting platform: you connect a GitHub repo, and every push builds and goes live over HTTPS automatically. Node, Python and static sites run here today. Go, PHP, Ruby, Java and Docker are not installed on this server, and the build says so plainly instead of failing silently.">
           مرفأ منصّة استضافة: تربط ريبو <span class="ltr mono">GitHub</span>، وكل <span class="ltr mono">push</span> بيتبني ويطلع لايف بـ <span class="ltr mono">HTTPS</span> أوتوماتيك.
-          بايثون و<span class="ltr mono">Node</span> والمواقع الثابتة — ودي اللي شغالة هنا دلوقتي. <span class="ltr mono">Go</span> و<span class="ltr mono">PHP</span> مش متسطّبين على السيرفر ده لسه، والبناء بيقولك كده صريح.
+          بايثون و<span class="ltr mono">Node</span> والمواقع الثابتة — ودي اللي شغالة هنا دلوقتي. <span class="ltr mono">Go</span> و<span class="ltr mono">PHP</span> و<span class="ltr mono">Ruby</span> و<span class="ltr mono">Java</span> و<span class="ltr mono">Docker</span> مش متسطّبين على السيرفر ده، والبناء بيقولك كده صريح بدل ما يفشل من غير سبب.
         </p>
         <div class="hero-actions">
           <a class="btn primary" href="#start">ابدأ الآن</a>
@@ -279,8 +279,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px}
         </article>
         <article class="fcard">
           <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.5 4.9v9.2L12 21.5 3.5 16.6V7.4z"/><path d="M12 12l8.5-4.6M12 12v9.5M12 12L3.5 7.4"/></svg></span>
-          <h3 data-en="Any language, any framework">أي لغة، أي فريمورك</h3>
-          <p data-en="Every project gets its own build and its own port. Python, Node and static sites, the same experience for each.">كل مشروع بيتبني لوحده وبياخد بورت لوحده. بايثون و<span class="ltr mono">Node</span> والمواقع الثابتة، بنفس التجربة.</p>
+          <h3 data-en="Node, Python and static sites">Node وPython والمواقع الثابتة</h3>
+          <p data-en="Every project gets its own build and its own port. Those three are what this server actually has installed, and it says so when a repo needs something else.">كل مشروع بيتبني لوحده وبياخد بورت لوحده. التلاتة دول هما اللي متسطّبين فعلاً على السيرفر ده، ولو ريبو محتاج حاجة تانية البناء بيقولك صريح.</p>
         </article>
         <article class="fcard">
           <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3.2"/><path d="M4 6v6c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V6"/><path d="M4 12v6c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2v-6"/></svg></span>
@@ -305,7 +305,7 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px}
       </div>
       <div class="steps">
         <div class="step"><span class="step-n">01</span><h3 data-en="Connect GitHub">اربط GitHub</h3><p data-en="Pick the repo and the branch. MARFA reads the project and suggests the build command, and you can change it before the first deploy.">اختار الريبو والفرع. مرفأ بيقرأ المشروع ويقترح أمر البناء لوحده، وتقدر تعدّله قبل أول نشر.</p></div>
-        <div class="step"><span class="step-n">02</span><h3 data-en="We build in an isolated container">بنبني في حاوية معزولة</h3><p data-en="Every push starts a clean build in a separate environment. If it fails, the reason shows in the log before it reaches live, and the old version keeps running.">كل push بيبدأ بناء نضيف في بيئة منفصلة. لو فشل، السبب بيظهرلك في اللوج قبل ما يوصل للايف، والنسخة القديمة بتفضل شغالة.</p></div>
+        <div class="step"><span class="step-n">02</span><h3 data-en="We build in a clean folder">بنبني في مجلد نضيف</h3><p data-en="Every push starts a clean build in its own folder on the server. If it fails, the reason shows in the log before it reaches live, and the old version keeps running. There is no Docker here: builds are plain commands in a folder.">كل push بيبدأ بناء نضيف في مجلد لوحده على السيرفر. لو فشل، السبب بيظهرلك في اللوج قبل ما يوصل للايف، والنسخة القديمة بتفضل شغالة. مفيش Docker هنا: البناء أوامر عادية في مجلد.</p></div>
         <div class="step"><span class="step-n">03</span><h3 data-en="It goes live over HTTPS">بيطلع لايف بـ HTTPS</h3><p data-en="A link is ready straight away, and every new push ships automatically without the site going down.">لينك جاهز على طول، وكل push جديد بينزل تلقائي من غير ما الموقع يقف.</p></div>
       </div>
     </div>
@@ -331,17 +331,36 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px}
     <div class="wrap">
       <div class="sec-head">
         <div class="kicker">runtimes</div>
-        <h2 data-en="It runs what you write it in.">بتشغّل اللي انت بتكتبه بيه.</h2>
-        <p data-en="We do not add language support one by one, the container takes anything. These are the most common.">مش محتاجين نضيف دعم لكل لغة لوحدها — الحاوية بتشيل أي حاجة. دي أشهر اللي بتشتغل عليها.</p>
+        <h2 data-en="Two runtimes and static files.">لغتين تشغيل وملفات ثابتة.</h2>
+        <p data-en="This server has Node 26 and Python 3.11 installed, plus static hosting. Anything else is refused at build time with a plain message, not a silent failure.">السيرفر ده فيه <span class="ltr mono">Node 26</span> و<span class="ltr mono">Python 3.11</span> متسطّبين، وكمان استضافة مواقع ثابتة. أي حاجة تانية البناء بيرفضها برسالة واضحة، مش فشل صامت.</p>
       </div>
       <div class="chips">
-        <span class="chip">Python</span><span class="chip">Django</span><span class="chip">FastAPI</span><span class="chip">Flask</span>
-        <span class="chip">Node.js</span><span class="chip">Next.js</span><span class="chip">Express</span>
-        <span class="chip">Node</span><span class="chip">Python</span><span class="chip">Static</span>
-        <span class="chip">Rails</span><span class="chip">Rust</span><span class="chip">Java</span><span class="chip">Spring</span>
-        <span class="chip">.NET</span><span class="chip">Elixir</span><span class="chip">Static HTML</span><span class="chip">Docker</span>
+        <span class="chip">Node.js</span><span class="chip">Express</span><span class="chip">Next.js</span><span class="chip">Vite</span>
+        <span class="chip">Python</span><span class="chip">Flask</span><span class="chip">FastAPI</span><span class="chip">Django</span>
+        <span class="chip">Static HTML</span><span class="chip">CSS</span><span class="chip">JavaScript</span>
       </div>
-      <p class="note" data-en="Your language not on the list? If it runs in a container, it is supported.">عندك لغة مش في القايمة؟ لو بتشتغل في حاوية، فهي مدعومة.</p>
+      <p class="note" data-en="Go, PHP, Ruby, Java, .NET, Elixir and Docker are not available on this instance. Repos that need them fail with a message that says which one is missing.">Go وPHP وRuby وJava و.NET وElixir وDocker مش متاحين على السيرفر ده. أي ريبو محتاج واحد منهم بيفشل برسالة بتقولك الناقص إيه.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="limits">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="kicker">limits</div>
+        <h2 data-en="What the free instance can actually hold.">النسخة المجانية بتشيل إيه بالظبط.</h2>
+        <p data-en="One small instance shared by everything, with no card and no paid tier. These are the real numbers, not a marketing list.">سيرفر واحد صغير مشترك بين كل حاجة، من غير كارت ومن غير خطة مدفوعة. دي الأرقام الحقيقية مش قايمة دعاية.</p>
+      </div>
+      <div class="chips">
+        <span class="chip ar">512 ميجا رام للسيرفر كله</span>
+        <span class="chip ar">تطبيقين شغالين في نفس الوقت</span>
+        <span class="chip ar">بناء واحد في نفس الوقت</span>
+        <span class="chip ar">ريبو لحد 80 ميجا</span>
+        <span class="chip ar">ملفات لحد 2 ميجا للملف و8 ميجا للـ zip</span>
+        <span class="chip ar">قاعدة بيانات: 8 جداول و500 صف</span>
+        <span class="chip ar">5 كرونات للمشروع</span>
+        <span class="chip ar">مفيش Docker ولا صور بناء مخصصة</span>
+      </div>
+      <p class="note" data-en="An app with no traffic sleeps and wakes on the next request. A build refuses to start when free memory drops below 120MB, so the whole server stays up.">التطبيق اللي مفيش عليه زيارات بينام، وبيصحى مع أول طلب. والبناء بيرفض يبدأ لو الرام الفاضية قلّت عن 120 ميجا، عشان السيرفر كله يفضل شغال.</p>
     </div>
   </section>
 
@@ -355,8 +374,8 @@ footer{border-top:1px solid var(--line);padding:26px 0 40px}
       <div class="groups">
         <div class="grp">
           <div class="grp-h"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="12" r="2.6"/><path d="M6 8.6v6.8"/><path d="M8.4 6.6c4.5 0 4.6 5.4 7.2 5.4"/></svg></span><h3 data-en="Git providers">مزوّدي Git</h3></div>
-          <div class="chips"><span class="chip">GitHub</span><span class="chip">GitLab</span><span class="chip">Bitbucket</span></div>
-          <p data-en="Connect the repo once, then auto-deploy on every push to the branch you pick.">ربط الريبو مرة واحدة، ونشر تلقائي مع كل push على الفرع اللي تختاره.</p>
+          <div class="chips"><span class="chip">GitHub</span></div>
+          <p data-en="GitHub only for now: connect the repo once, then deploy from any branch you pick. GitLab and Bitbucket are not supported yet, and the console does not offer them.">GitHub بس دلوقتي: تربط الريبو مرة واحدة، وتنشر من أي فرع تختاره. GitLab وBitbucket مش مدعومين لسه، واللوحة مش بتعرضهم.</p>
         </div>
         <div class="grp">
           <div class="grp-h"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg></span><h3 data-en="Databases">قواعد البيانات</h3></div>
