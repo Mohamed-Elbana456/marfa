@@ -158,6 +158,8 @@ var STR = {
   advanced: ['إعدادات البناء (اختياري)', 'Build settings (optional)'],
   buildCmd: ['أمر البناء', 'Build command'],
   startCmd: ['أمر التشغيل', 'Start command'],
+  runFile: ['ملف التشغيل (باينري)', 'Run file (binary)'],
+  runFileHint: ['مسار باينري مبني مسبقاً جوه الملفات، زي app. مرفأ بيعمله executable وبيشغّله وياديه PORT. مفيش Go على السيرفر، فمشروع Go لازم ترفع باينري متبني للينكس amd64.', 'Path to a prebuilt binary inside the files, like app. MARFA makes it executable, runs it and hands it PORT. There is no Go toolchain on this instance, so a Go project has to upload a binary compiled for linux/amd64.'],
   preDeployCmd: ['أمر قبل النشر', 'Pre-deploy command'],
   workerCmd: ['أمر العامل الخلفي (اختياري)', 'Worker command (optional)'],
   hookTitle: ['لينك النشر (Hook)', 'Deploy hook'],
@@ -1942,7 +1944,9 @@ function projectSettings(id) {
       '<div class="field"><label for="s-start">' + t('startCmd') + '</label><input id="s-start" class="mono-input" type="text" value="' + esc(p.startCmd || '') + '"></div>' +
       '<div class="field"><label for="s-pre">' + t('preDeployCmd') + '</label><input id="s-pre" class="mono-input" type="text" value="' + esc(p.preDeployCmd || '') + '" placeholder="npm run migrate"></div>' +
       '<div class="field"><label for="s-worker">' + t('workerCmd') + '</label><input id="s-worker" class="mono-input" type="text" value="' + esc(p.workerCmd || '') + '" placeholder="node worker.js"></div>' +
+      '<div class="field"><label for="s-run">' + t('runFile') + '</label><input id="s-run" class="mono-input" type="text" value="' + esc(p.runFile || '') + '" placeholder="app"></div>' +
     '</div>' +
+    '<div class="hint">' + t('runFileHint') + '</div>' +
     '<div class="field"><label for="s-out">' + t('outDir') + '</label><input id="s-out" class="mono-input" type="text" value="' + esc(p.outDir || '') + '"></div>' +
     '<div class="field"><label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input id="s-restart" type="checkbox"' + (p.autoRestart ? ' checked' : '') + '> ' + t('autoRestart') + '</label></div>' +
     '<div style="display:flex;gap:8px;margin:16px 0 4px"><button class="btn primary sm" id="s-save">' + t('save') + '</button>' +
@@ -1982,6 +1986,7 @@ function projectSettings(id) {
         kind: el('s-kind').value,
         buildCmd: el('s-build').value.trim(),
         startCmd: el('s-start').value.trim(),
+        runFile: el('s-run') ? el('s-run').value.trim() : '',
         preDeployCmd: el('s-pre') ? el('s-pre').value.trim() : '',
         workerCmd: el('s-worker') ? el('s-worker').value.trim() : '',
         outDir: el('s-out').value.trim(),
