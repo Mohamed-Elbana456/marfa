@@ -924,13 +924,21 @@ const server = http.createServer(async (req, res) => {
       const users = await storeListUsers();
       return json(res, 200, {
         owner: OWNER_EMAIL,
-        accounts: users.map((u) => ({
-          email: u.email,
-          name: u.name,
-          createdAt: u.createdAt,
-          providers: Object.keys(u.providers || {}),
-          hasPassword: Boolean(u.providers && u.providers.password),
-        })),
+        accounts: users.map((u) => {
+          let github = null;
+          try {
+            const own = platformRef.getGithubToken(u.email);
+            if (own && own.token) github = { login: own.login || '', connectedAt: own.at || null };
+          } catch (err) { /* no connections yet */ }
+          return {
+            email: u.email,
+            name: u.name,
+            createdAt: u.createdAt,
+            providers: Object.keys(u.providers || {}),
+            hasPassword: Boolean(u.providers && u.providers.password),
+            github,
+          };
+        }),
       });
     } catch (err) {
       console.error(err.message);
