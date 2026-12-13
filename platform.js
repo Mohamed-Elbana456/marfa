@@ -652,6 +652,40 @@ class LogBus {
 
 // ---------- process supervision ----------
 
+// A deploy runs as `/bin/sh -lc <cmd>`, so the app itself is a grandchild of the
+// platform: killing the shell leaves the app alive and reparented to init, still
+// holding its memory. Children are therefore started in their own process group
+// and killed as a group.
+function killGroup(child, signal) {
+  if (!child || !child.pid) return;
+  const sig = signal || 'SIGTERM';
+  try { process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* already gone */ } }
+}
+
+// Anything still running with a working directory inside builds/ belongs to a
+// deploy this process does not supervise: it outlived its build directory and is
+// only holding memory. Reap it. `keep` is the set of deploy ids that really are
+// running right now.
+function sweepOrphans(dataDir, keep) {
+  const buildsDir = path.join(dataDir, 'builds') + path.sep;
+  const alive = new Set(keep || []);
+  let killed = 0;
+  let entries = [];
+  try { entries = fs.readdirSync('/proc'); } catch { return 0; }
+  for (const name of entries) {
+    if (!/^[0-9]+$/.test(name)) continue;
+    const pid = Number(name);
+    if (pid === process.pid) continue;
+    let cwd = null;
+    try { cwd = fs.readlinkSync('/proc/' + name + '/cwd'); } catch { continue; }
+    if (!cwd || cwd.indexOf(buildsDir) !== 0) continue;
+    const deployId = path.basename(cwd);
+    if (alive.has(deployId)) continue;
+    try { process.kill(pid, 'SIGKILL'); killed += 1; } catch { /* gone already */ }
+  }
+  return killed;
+}
+
 class Runner {
   constructor(store, bus, rootDir) {
     this.store = store;
@@ -685,6 +719,7 @@ class Runner {
       cwd: deploy.appDir,
       env: { ...childBaseEnv(), ...env, NODE_ENV: 'production' },
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
     });
     const rec = { child, port: null, projectId: project.id, restarts: 0, startedAt: Date.now(), stopping: false, worker: true };
     this.running.set(key, rec);
@@ -715,16 +750,16 @@ class Runner {
     if (worker) {
       this.running.delete(deployId + '#worker');
       worker.stopping = true;
-      try { worker.child.kill('SIGTERM'); } catch { /* already gone */ }
-      setTimeout(() => { try { worker.child.kill('SIGKILL'); } catch { /* gone */ } }, 4000).unref?.();
+      killGroup(worker.child, 'SIGTERM');
+      setTimeout(() => killGroup(worker.child, 'SIGKILL'), 4000).unref?.();
     }
     const rec = this.running.get(deployId);
     if (!rec) return;
     this.running.delete(deployId);
     this.ports.delete(rec.port);
     rec.stopping = true;
-    try { rec.child.kill('SIGTERM'); } catch { /* already gone */ }
-    setTimeout(() => { try { rec.child.kill('SIGKILL'); } catch { /* gone */ } }, 4000).unref?.();
+    killGroup(rec.child, 'SIGTERM');
+    setTimeout(() => killGroup(rec.child, 'SIGKILL'), 4000).unref?.();
     this.bus.append(deployId, `stopped${reason ? ` (${reason})` : ''}`, 'sys');
   }
 
@@ -749,7 +784,9 @@ class Runner {
       cwd: appDir,
       env: childEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
-      detached: false,
+      // Its own process group, so stopping the deploy can kill the app itself and
+      // not just the shell that launched it.
+      detached: true,
     });
     const rec = { child, port, projectId: project.id, restarts: 0, startedAt: Date.now(), stopping: false };
     this.running.set(deploy.id, rec);
@@ -1281,6 +1318,9 @@ class Engine {
         this.bus.buffers.delete(entry.name);
         fs.rm(path.join(buildsDir, entry.name), { recursive: true, force: true }, () => {});
       }
+      // A build directory that is gone cannot have a live app: kill anything still
+      // running inside it before the next build starts.
+      try { sweepOrphans(this.dataDir, [...this.runner.running.keys()].map((k) => String(k).split('#')[0])); } catch { /* best effort */ }
     });
   }
 }
@@ -1471,6 +1511,12 @@ module.exports = function createPlatform(opts) {
   store.loadSync();
   const bus = new LogBus(path.join(dataDir, 'logs'));
   const runner = new Runner(store, bus, rootDir);
+  // A platform restart starts with nothing running, so any process still sitting in
+  // a builds directory is a leftover from before the restart.
+  try {
+    const reaped = sweepOrphans(dataDir, []);
+    if (reaped) console.log('[runner] reaped ' + reaped + ' orphaned app process(es) at startup');
+  } catch (err) { console.error('[runner] orphan sweep failed: ' + err.message); }
   const engine = new Engine({ store, bus, runner, dataDir, token: process.env.GITHUB_TOKEN || '' });
 
   // A GitHub token the user granted once through OAuth, kept per account in the
